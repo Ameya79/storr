@@ -32,6 +32,7 @@
 ## Key Features
 
 * **Branch-Driven Version Control**: Manage customized resume variations by job track or seniority level. Switch branches, view commit trees, and track the evolution of each document over time.
+* **Branch-Wise Career Experience Vault & AI Copy Hub**: Record work roles, internships, freelance projects, links, job types, skills, and timelines scoped to specific branches or shared across all tracks, then copy everything as structured Markdown, AI Prompt, or JSON for Claude/ChatGPT in one click.
 * **Zero Backend Costs**: Runs entirely serverless. Your private GitHub repository serves as your database (`manifest.json`), document blob store (`files/`), and thumbnail store (`thumbs/`).
 * **Client-Side PDF Pipeline**:
   * Calculates cryptographic SHA-256 integrity hashes in-browser via the Web Crypto API (`crypto.subtle`).
@@ -60,7 +61,7 @@ User Device (Browser / PWA)
     │
     ▼ (HTTPS via GitHub REST Contents API)
 Your Private GitHub Storage Repository
-├── manifest.json            [Metadata Database: branches, versions, tags]
+├── manifest.json            [Metadata Database: branches, versions, experiences, applications, links]
 ├── files/{id}.pdf           [Document Blob Store]
 └── thumbs/{id}.webp         [Lightweight Preview Store]
 ```

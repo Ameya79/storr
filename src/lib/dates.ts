@@ -1,5 +1,5 @@
 import { format, isValid } from 'date-fns';
-import { Version, ISODate } from '@/types';
+import { Version, Experience, ISODate } from '@/types';
 
 /**
  * Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
@@ -94,4 +94,84 @@ export function groupByMonth(versions: Version[]): MonthGroup[] {
       header,
       versions: vList,
     }));
+}
+
+/**
+ * Extracts normalized YYYY-MM from YYYY-MM or YYYY-MM-DD strings.
+ */
+export function normalizeYearMonth(dateStr?: string | null): string {
+  if (!dateStr || typeof dateStr !== 'string') return '';
+  const match = dateStr.trim().match(/^(\d{4})-(\d{2})/);
+  if (!match) return dateStr.trim();
+  return `${match[1]}-${match[2]}`;
+}
+
+/**
+ * Formats an experience date ("YYYY-MM" or "YYYY-MM-DD") to "MMM yyyy" (e.g. "May 2025").
+ */
+export function formatExperienceDate(dateStr?: string | null): string {
+  if (!dateStr || typeof dateStr !== 'string') return '';
+  try {
+    const parts = dateStr.trim().split('-').map(Number);
+    const y = parts[0];
+    const m = parts[1];
+    if (!y || !m || m < 1 || m > 12) return dateStr;
+    const date = new Date(y, m - 1, 1);
+    if (!isValid(date)) return dateStr;
+    return format(date, 'MMM yyyy');
+  } catch {
+    return dateStr;
+  }
+}
+
+/**
+ * Formats an experience date range cleanly (e.g. "May 2025 - Present" or "Jan 2024 - Aug 2024").
+ */
+export function formatExperienceRange(
+  startDate?: string | null,
+  endDate?: string | null,
+  isCurrent?: boolean
+): string {
+  const startLabel = formatExperienceDate(startDate) || 'Undated';
+  if (isCurrent) {
+    return `${startLabel} - Present`;
+  }
+  const endLabel = formatExperienceDate(endDate);
+  if (!endLabel || normalizeYearMonth(endDate) === normalizeYearMonth(startDate)) {
+    return startLabel;
+  }
+  return `${startLabel} - ${endLabel}`;
+}
+
+/**
+ * Sorts experiences chronologically descending:
+ * 1. Ongoing/current roles first (sorted by startDate desc)
+ * 2. Completed roles sorted by endDate (falling back to startDate) desc, then startDate desc
+ * 3. Tie-breaker on updatedAt desc
+ */
+export function compareExperiencesDesc(a: Experience, b: Experience): number {
+  const aCurrent = Boolean(a?.isCurrent);
+  const bCurrent = Boolean(b?.isCurrent);
+  if (aCurrent !== bCurrent) {
+    return aCurrent ? -1 : 1;
+  }
+
+  const aStart = normalizeYearMonth(a?.startDate);
+  const bStart = normalizeYearMonth(b?.startDate);
+
+  if (!aCurrent && !bCurrent) {
+    const aEnd = normalizeYearMonth(a?.endDate) || aStart;
+    const bEnd = normalizeYearMonth(b?.endDate) || bStart;
+    if (aEnd !== bEnd) {
+      return bEnd.localeCompare(aEnd);
+    }
+  }
+
+  if (aStart !== bStart) {
+    return bStart.localeCompare(aStart);
+  }
+
+  const aUpdated = a?.updatedAt || '';
+  const bUpdated = b?.updatedAt || '';
+  return bUpdated.localeCompare(aUpdated);
 }

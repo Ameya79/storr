@@ -49,9 +49,10 @@ function SetupContent() {
   });
 
   // Interactive preview tab state
-  const [previewTab, setPreviewTab] = useState<'tree' | 'tracker' | 'links' | 'code'>('tree');
+  const [previewTab, setPreviewTab] = useState<'tree' | 'tracker' | 'experience' | 'links' | 'code'>('tree');
   const [activeTreeNode, setActiveTreeNode] = useState<string>('c3');
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
+  const [copiedSampleExp, setCopiedSampleExp] = useState(false);
 
   // Cross-device encoder mini-tool state
   const [toolOwner, setToolOwner] = useState('username');
@@ -438,12 +439,12 @@ function SetupContent() {
             </div>
 
             {/* Preview Tabs */}
-            <div className="grid grid-cols-4 gap-1 bg-zinc-200/70 p-1 rounded-xl mb-4 text-xs font-sans">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar bg-zinc-200/70 p-1 rounded-xl mb-4 text-xs font-sans">
               <button
                 type="button"
                 onClick={() => setPreviewTab('tree')}
                 className={clsx(
-                  'py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px]',
+                  'flex-1 px-2 py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px] whitespace-nowrap',
                   previewTab === 'tree'
                     ? 'bg-white text-zinc-950 shadow-2xs font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -455,7 +456,7 @@ function SetupContent() {
                 type="button"
                 onClick={() => setPreviewTab('tracker')}
                 className={clsx(
-                  'py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px]',
+                  'flex-1 px-2 py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px] whitespace-nowrap',
                   previewTab === 'tracker'
                     ? 'bg-white text-zinc-950 shadow-2xs font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -465,9 +466,21 @@ function SetupContent() {
               </button>
               <button
                 type="button"
+                onClick={() => setPreviewTab('experience')}
+                className={clsx(
+                  'flex-1 px-2 py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px] whitespace-nowrap',
+                  previewTab === 'experience'
+                    ? 'bg-white text-zinc-950 shadow-2xs font-semibold'
+                    : 'text-zinc-600 hover:text-zinc-900'
+                )}
+              >
+                AI Experience
+              </button>
+              <button
+                type="button"
                 onClick={() => setPreviewTab('links')}
                 className={clsx(
-                  'py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px]',
+                  'flex-1 px-2 py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px] whitespace-nowrap',
                   previewTab === 'links'
                     ? 'bg-white text-zinc-950 shadow-2xs font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -479,7 +492,7 @@ function SetupContent() {
                 type="button"
                 onClick={() => setPreviewTab('code')}
                 className={clsx(
-                  'py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px]',
+                  'flex-1 px-2 py-1.5 rounded-lg text-center transition-all min-h-[34px] font-medium text-[11px] whitespace-nowrap',
                   previewTab === 'code'
                     ? 'bg-white text-zinc-950 shadow-2xs font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -634,6 +647,60 @@ function SetupContent() {
                   <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 border border-blue-300 text-[10px] font-sans font-semibold flex-shrink-0">
                     Screen
                   </span>
+                </div>
+              </div>
+            )}
+
+            {/* Tab 2b: Branch Experience & AI Copy Hub Preview */}
+            {previewTab === 'experience' && (
+              <div className="bg-white rounded-xl border border-zinc-200 p-3 sm:p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between text-[11px] font-sans text-zinc-500 pb-2 border-b border-zinc-100 gap-2">
+                  <span className="truncate font-mono">Branch: swe-infrastructure</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(
+                        '# Career Experience Context (Branch: swe-infrastructure)\n\n### Systems Software Intern | Stripe (Internship)\nTimeline: May 2025 - Aug 2025\n- Reduced p99 cache latency by 38% across distributed Go workers.'
+                      );
+                      setCopiedSampleExp(true);
+                      setTimeout(() => setCopiedSampleExp(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-950 text-white text-[10px] font-mono font-semibold hover:bg-zinc-800 shrink-0"
+                  >
+                    {copiedSampleExp ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
+                    <span>{copiedSampleExp ? 'Copied!' : 'Copy for AI'}</span>
+                  </button>
+                </div>
+
+                <div className="p-2.5 rounded-xl border border-zinc-200 bg-zinc-50/60 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-sans font-bold text-xs text-zinc-900 truncate">
+                      Systems Software Intern
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-800 text-[9px] font-mono font-semibold shrink-0">
+                      Internship
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono text-zinc-500">
+                    Stripe • May 2025 - Aug 2025
+                  </div>
+                  <p className="text-[11px] font-sans text-zinc-600 leading-snug">
+                    Built Go edge rate limiter & benchmarked distributed caching pipelines.
+                  </p>
+                </div>
+
+                <div className="p-2.5 rounded-xl border border-zinc-200 bg-zinc-50/60 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-sans font-bold text-xs text-zinc-900 truncate">
+                      Distributed Raft Store
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[9px] font-mono font-semibold shrink-0">
+                      Open Source
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono text-zinc-500">
+                    GitHub • Shared across all branches
+                  </div>
                 </div>
               </div>
             )}
@@ -810,9 +877,9 @@ function SetupContent() {
             <div className="w-7 h-7 rounded-lg bg-zinc-950 text-white flex items-center justify-center mb-2.5">
               <Layers size={14} />
             </div>
-            <h3 className="font-sans font-bold text-xs text-zinc-950 mb-1">Visual Git Commit Lineage</h3>
+            <h3 className="font-sans font-bold text-xs text-zinc-950 mb-1">Experience Vault & AI Copy Hub</h3>
             <p className="font-sans text-[11px] text-zinc-600 leading-relaxed">
-              Browse your career progression with graphic commit graphs, interactive diffs, and latest applied company pills directly on each node.
+              Store roles, projects, timelines, and links branch-wise, then copy an entire formatted context block for Claude or ChatGPT in one click.
             </p>
           </div>
 

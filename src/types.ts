@@ -67,6 +67,50 @@ export interface ProfileLinks {
   custom?: ProfileLink[];
 }
 
+export type ExperienceKind =
+  | 'full-time'
+  | 'part-time'
+  | 'internship'
+  | 'contract'
+  | 'freelance'
+  | 'research'
+  | 'open-source'
+  | 'project'
+  | 'leadership';
+
+export interface ExperienceLink {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export interface SubProject {
+  id: string;
+  name: string;
+  description: string;
+  url?: string;
+}
+
+export interface Experience {
+  id: string;
+  /** Empty array denotes shared/core experience shown across all branches; non-empty maps to specific branch IDs */
+  trackIds: string[];
+  kind: ExperienceKind;
+  title: string;
+  organization: string;
+  location?: string;
+  startDate: ISODate; // "YYYY-MM" or "YYYY-MM-DD"
+  endDate?: ISODate | null;
+  isCurrent: boolean;
+  summary: string;
+  skills?: string[];
+  links?: ExperienceLink[];
+  subProjects?: SubProject[];
+  createdAt: ISOTime;
+  updatedAt: ISOTime;
+  deletedAt: ISOTime | null;
+}
+
 export interface Manifest {
   schema: 1;
   updatedAt: ISOTime;
@@ -74,7 +118,9 @@ export interface Manifest {
   versions: Version[];
   purgedVersionIds?: string[];
   purgedTrackIds?: string[];
+  purgedExperienceIds?: string[];
   applications?: Application[];
+  experiences?: Experience[];
   links?: ProfileLinks;
 }
 
@@ -92,6 +138,8 @@ export type OutboxOp =
   | { type: 'SOFT_DELETE_VERSION'; versionId: string; deletedAt: ISOTime }
   | { type: 'RESTORE_VERSION'; versionId: string; updatedAt: ISOTime }
   | { type: 'PURGE_VERSION'; versionId: string }
+  | { type: 'UPSERT_EXPERIENCE'; experience: Experience; id: string }
+  | { type: 'PURGE_EXPERIENCE'; experienceId: string }
   | { type: 'UPLOAD_BLOB'; path: string; key: string }
   | { type: 'DELETE_BLOB'; path: string };
 

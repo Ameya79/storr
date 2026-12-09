@@ -7,6 +7,49 @@ if (typeof structuredClone === 'undefined') {
   global.structuredClone = (val: unknown) => JSON.parse(JSON.stringify(val));
 }
 
+// Polyfill localStorage/sessionStorage for Node 25/26+ where globalThis.localStorage is undefined without --localstorage-file
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(String(key), String(value));
+    },
+  };
+}
+
+if (typeof globalThis.localStorage === 'undefined' || typeof globalThis.localStorage?.clear !== 'function') {
+  const memStorage = (typeof window !== 'undefined' && typeof window.localStorage?.clear === 'function')
+    ? window.localStorage
+    : createMemoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: memStorage,
+    configurable: true,
+    writable: true,
+  });
+  if (typeof window !== 'undefined') {
+    Object.defineProperty(window, 'localStorage', {
+      value: memStorage,
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+
 // Polyfill/wrap crypto.subtle.digest for cross-realm compatibility in jsdom tests
 if (typeof crypto !== 'undefined' && crypto.subtle) {
   const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
@@ -48,20 +91,20 @@ if (typeof File !== 'undefined' && !File.prototype.arrayBuffer) {
   File.prototype.arrayBuffer = Blob.prototype.arrayBuffer;
 }
 
-// Polyfill window.matchMedia for jsdom tests
+// Polyfill window.matchMedia for jsdom tests (using plain functions so vi.restoreAllMocks cannot clear it)
 if (typeof window !== 'undefined' && !window.matchMedia) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
+    value: (query: string) => ({
       matches: false,
       media: query,
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }),
   });
 }
 

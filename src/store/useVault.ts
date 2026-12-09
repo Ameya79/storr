@@ -4,6 +4,7 @@ import {
   Branch,
   Version,
   Application,
+  Experience,
   ProfileLinks,
   OutboxOp,
   SyncStatus,
@@ -20,7 +21,7 @@ import {
   setLastSyncAt,
   deleteCachedBlob,
 } from '@/lib/cache';
-import { compareVersionsDesc, latest } from '@/lib/dates';
+import { compareVersionsDesc, compareExperiencesDesc, latest } from '@/lib/dates';
 import { restoreConfigFromIndexedDB } from '@/lib/config';
 
 interface VaultState {
@@ -92,6 +93,18 @@ interface VaultState {
   updateApplication: (id: string, updates: Partial<Omit<Application, 'id' | 'createdAt'>>) => Promise<void>;
   deleteApplication: (id: string) => Promise<void>;
 
+  // Experiences
+  addExperience: (
+    expData: Omit<Experience, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>
+  ) => Promise<Experience>;
+  updateExperience: (
+    id: string,
+    updates: Partial<Omit<Experience, 'id' | 'createdAt'>>
+  ) => Promise<void>;
+  softDeleteExperience: (id: string) => Promise<void>;
+  restoreExperience: (id: string) => Promise<void>;
+  purgeExperience: (id: string) => Promise<void>;
+
   // Profile Links
   updateProfileLinks: (links: ProfileLinks) => Promise<void>;
 
@@ -134,7 +147,9 @@ export const createDefaultManifest = (): Manifest => ({
   versions: [],
   purgedVersionIds: [],
   purgedTrackIds: [],
+  purgedExperienceIds: [],
   applications: [],
+  experiences: [],
   links: {
     linkedin: '',
     github: '',
@@ -169,6 +184,12 @@ export const useVault = create<VaultState>((set, get) => ({
       if (initialManifest.purgedVersionIds && initialManifest.purgedVersionIds.length > 0) {
         const purgedSet = new Set(initialManifest.purgedVersionIds);
         initialManifest.versions = initialManifest.versions.filter((v) => !purgedSet.has(v.id));
+      }
+      if (initialManifest.purgedExperienceIds && initialManifest.purgedExperienceIds.length > 0) {
+        const purgedExpSet = new Set(initialManifest.purgedExperienceIds);
+        initialManifest.experiences = (initialManifest.experiences || []).filter(
+          (e) => !purgedExpSet.has(e.id)
+        );
       }
       const initialBranch = initialManifest.tracks[0]?.id || null;
 
@@ -384,11 +405,33 @@ export const useVault = create<VaultState>((set, get) => ({
       additionalOps.push({ type: 'UPSERT_TRACK', track: deletedTrack, id });
     }
 
+    // Reassign or strip deleted branch ID from experience entries without dropping career history
+    const nextExperiences = (current.experiences || []).map((exp) => {
+      if (!exp.deletedAt && exp.trackIds?.includes(id)) {
+        const remainingTrackIds = exp.trackIds.filter((tid) => tid !== id);
+        const reassignedTrackIds =
+          remainingTrackIds.length > 0
+            ? remainingTrackIds
+            : fallbackBranchId
+            ? [fallbackBranchId]
+            : [];
+        const updatedExp: Experience = {
+          ...exp,
+          trackIds: reassignedTrackIds,
+          updatedAt: now,
+        };
+        additionalOps.push({ type: 'UPSERT_EXPERIENCE', experience: updatedExp, id: updatedExp.id });
+        return updatedExp;
+      }
+      return exp;
+    });
+
     const nextManifest: Manifest = {
       ...current,
       updatedAt: now,
       tracks: updatedTracks,
       versions: nextVersions,
+      experiences: nextExperiences,
     };
 
     const nextOutbox = [...get().outbox, ...additionalOps];
@@ -676,20 +719,28 @@ export const useVault = create<VaultState>((set, get) => ({
     if (!current) return;
 
     const trashVersions = current.versions.filter((v) => v.deletedAt !== null);
-    if (trashVersions.length === 0) return;
+    const trashExperiences = (current.experiences || []).filter((e) => e.deletedAt !== null);
+    if (trashVersions.length === 0 && trashExperiences.length === 0) return;
 
     const now = new Date().toISOString();
-    const trashIds = new Set(trashVersions.map((v) => v.id));
-    const versions = current.versions.filter((v) => !trashIds.has(v.id));
+    const trashVersionIds = new Set(trashVersions.map((v) => v.id));
+    const versions = current.versions.filter((v) => !trashVersionIds.has(v.id));
 
-    const existingPurged = current.purgedVersionIds || [];
-    const nextPurged = Array.from(new Set([...existingPurged, ...trashIds]));
+    const existingPurgedVersions = current.purgedVersionIds || [];
+    const nextPurgedVersions = Array.from(new Set([...existingPurgedVersions, ...trashVersionIds]));
+
+    const trashExpIds = new Set(trashExperiences.map((e) => e.id));
+    const experiences = (current.experiences || []).filter((e) => !trashExpIds.has(e.id));
+    const existingPurgedExps = current.purgedExperienceIds || [];
+    const nextPurgedExps = Array.from(new Set([...existingPurgedExps, ...trashExpIds]));
 
     const nextManifest: Manifest = {
       ...current,
       updatedAt: now,
       versions,
-      purgedVersionIds: nextPurged,
+      purgedVersionIds: nextPurgedVersions,
+      experiences,
+      purgedExperienceIds: nextPurgedExps,
     };
 
     const ops: OutboxOp[] = [];
@@ -699,6 +750,9 @@ export const useVault = create<VaultState>((set, get) => ({
       if (v.thumbPath) {
         ops.push({ type: 'DELETE_BLOB', path: v.thumbPath });
       }
+    }
+    for (const exp of trashExperiences) {
+      ops.push({ type: 'PURGE_EXPERIENCE', experienceId: exp.id });
     }
 
     const nextOutbox = [...get().outbox, ...ops];
@@ -780,6 +834,233 @@ export const useVault = create<VaultState>((set, get) => ({
 
     set({ manifest: nextManifest });
     await setCachedManifest(nextManifest);
+    requestDebouncedSync();
+  },
+
+  addExperience: async (expData) => {
+    const current = get().manifest || createDefaultManifest();
+    const now = new Date().toISOString();
+    const newExperience: Experience = {
+      id: crypto.randomUUID(),
+      ...expData,
+      trackIds: Array.isArray(expData.trackIds) ? Array.from(new Set(expData.trackIds)) : [],
+      title: expData.title.trim(),
+      organization: expData.organization.trim(),
+      location: expData.location?.trim() || undefined,
+      summary: expData.summary.trim(),
+      skills: (expData.skills || []).map((s) => s.trim()).filter(Boolean),
+      links: (expData.links || []).filter((l) => l.url.trim()),
+      subProjects: (expData.subProjects || []).filter((p) => p.name.trim()),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+
+    const nextExperiences = [newExperience, ...(current.experiences || [])];
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      experiences: nextExperiences,
+    };
+
+    const op: OutboxOp = { type: 'UPSERT_EXPERIENCE', experience: newExperience, id: newExperience.id };
+    const nextOutbox = [...get().outbox, op];
+
+    // Synchronously commit state before awaiting cache persistence
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+    return newExperience;
+  },
+
+  updateExperience: async (id, updates) => {
+    const current = get().manifest;
+    if (!current) return;
+    const now = new Date().toISOString();
+
+    let updatedExp: Experience | null = null;
+    const nextExperiences = (current.experiences || []).map((exp) => {
+      if (exp.id === id) {
+        updatedExp = {
+          ...exp,
+          ...updates,
+          title: updates.title !== undefined ? updates.title.trim() : exp.title,
+          organization:
+            updates.organization !== undefined ? updates.organization.trim() : exp.organization,
+          location:
+            updates.location !== undefined ? updates.location?.trim() || undefined : exp.location,
+          summary: updates.summary !== undefined ? updates.summary.trim() : exp.summary,
+          trackIds:
+            updates.trackIds !== undefined
+              ? Array.from(new Set(updates.trackIds))
+              : exp.trackIds,
+          skills:
+            updates.skills !== undefined
+              ? updates.skills.map((s) => s.trim()).filter(Boolean)
+              : exp.skills,
+          links:
+            updates.links !== undefined
+              ? updates.links.filter((l) => l.url.trim())
+              : exp.links,
+          subProjects:
+            updates.subProjects !== undefined
+              ? updates.subProjects.filter((p) => p.name.trim())
+              : exp.subProjects,
+          updatedAt: now,
+        };
+        return updatedExp;
+      }
+      return exp;
+    });
+
+    if (!updatedExp) return;
+
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      experiences: nextExperiences,
+    };
+
+    const op: OutboxOp = { type: 'UPSERT_EXPERIENCE', experience: updatedExp, id };
+    const nextOutbox = [...get().outbox, op];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+  },
+
+  softDeleteExperience: async (id) => {
+    const current = get().manifest;
+    if (!current) return;
+    const now = new Date().toISOString();
+
+    let deletedExp: Experience | null = null;
+    const nextExperiences = (current.experiences || []).map((exp) => {
+      if (exp.id === id) {
+        deletedExp = { ...exp, deletedAt: now, updatedAt: now };
+        return deletedExp;
+      }
+      return exp;
+    });
+
+    if (!deletedExp) return;
+
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      experiences: nextExperiences,
+    };
+
+    const op: OutboxOp = { type: 'UPSERT_EXPERIENCE', experience: deletedExp, id };
+    const nextOutbox = [...get().outbox, op];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+  },
+
+  restoreExperience: async (id) => {
+    const current = get().manifest;
+    if (!current) return;
+    const now = new Date().toISOString();
+
+    const activeTrackIds = new Set(
+      current.tracks.filter((t) => !t.deletedAt).map((t) => t.id)
+    );
+    const fallbackTrackId =
+      current.tracks.find((t) => !t.deletedAt && t.name === 'main')?.id ||
+      current.tracks.find((t) => !t.deletedAt)?.id ||
+      '';
+
+    let restoredExp: Experience | null = null;
+    const nextExperiences = (current.experiences || []).map((exp) => {
+      if (exp.id === id) {
+        const hadTracks = (exp.trackIds || []).length > 0;
+        const validTrackIds = (exp.trackIds || []).filter((tid) => activeTrackIds.has(tid));
+        const resolvedTrackIds = !hadTracks
+          ? []
+          : validTrackIds.length > 0
+          ? validTrackIds
+          : fallbackTrackId
+          ? [fallbackTrackId]
+          : [];
+        restoredExp = {
+          ...exp,
+          trackIds: resolvedTrackIds,
+          deletedAt: null,
+          updatedAt: now,
+        };
+        return restoredExp;
+      }
+      return exp;
+    });
+
+    if (!restoredExp) return;
+
+    const nextPurged = (current.purgedExperienceIds || []).filter((pid) => pid !== id);
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      experiences: nextExperiences,
+      purgedExperienceIds: nextPurged,
+    };
+
+    const op: OutboxOp = { type: 'UPSERT_EXPERIENCE', experience: restoredExp, id };
+    const nextOutbox = [...get().outbox, op];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+  },
+
+  purgeExperience: async (id) => {
+    const current = get().manifest;
+    if (!current) return;
+    const expExists = (current.experiences || []).some((e) => e.id === id);
+    if (!expExists) return;
+
+    const now = new Date().toISOString();
+    const nextExperiences = (current.experiences || []).filter((e) => e.id !== id);
+    const existingPurged = current.purgedExperienceIds || [];
+    const nextPurged = Array.from(new Set([...existingPurged, id]));
+
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      experiences: nextExperiences,
+      purgedExperienceIds: nextPurged,
+    };
+
+    const op: OutboxOp = { type: 'PURGE_EXPERIENCE', experienceId: id };
+    const nextOutbox = [...get().outbox, op];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
     requestDebouncedSync();
   },
 
@@ -929,5 +1210,44 @@ export function selectProfileLinks(manifest: Manifest | null): ProfileLinks {
     twitter: '',
     custom: [],
   };
+}
+
+export function selectExperiences(
+  manifest: Manifest | null,
+  options?: {
+    branchId?: string | null;
+    includeShared?: boolean;
+    includeDeleted?: boolean;
+  }
+): Experience[] {
+  if (!manifest || !manifest.experiences) return [];
+  const purgedSet = new Set(manifest.purgedExperienceIds || []);
+  const branchId = options?.branchId ?? null;
+  const includeShared = options?.includeShared ?? true;
+  const includeDeleted = options?.includeDeleted ?? false;
+
+  return manifest.experiences
+    .filter((exp) => {
+      if (!exp || !exp.id) return false;
+      if (purgedSet.has(exp.id)) return false;
+      if (!includeDeleted && exp.deletedAt) return false;
+      if (branchId) {
+        const isShared = !exp.trackIds || exp.trackIds.length === 0;
+        if (isShared) return includeShared;
+        return exp.trackIds.includes(branchId);
+      }
+      return true;
+    })
+    .slice()
+    .sort(compareExperiencesDesc);
+}
+
+export function selectTrashExperiences(manifest: Manifest | null): Experience[] {
+  if (!manifest || !manifest.experiences) return [];
+  const purgedSet = new Set(manifest.purgedExperienceIds || []);
+  return manifest.experiences
+    .filter((exp) => exp && !purgedSet.has(exp.id) && exp.deletedAt !== null)
+    .slice()
+    .sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || ''));
 }
 

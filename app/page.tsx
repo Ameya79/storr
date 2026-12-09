@@ -9,6 +9,7 @@ import {
   selectVersionsByBranch,
   selectLatestByBranch,
   selectSearchResults,
+  selectExperiences,
 } from '@/store/useVault';
 import { BranchSwitcher } from '@/components/BranchSwitcher';
 import { BranchCarousel } from '@/components/BranchCarousel';
@@ -19,31 +20,37 @@ import { CreateBranchModal } from '@/components/BranchModal';
 import { BranchBadge } from '@/components/BranchBadge';
 import { ProfileLinksBar } from '@/components/ProfileLinksBar';
 import { ApplicationsPipeline } from '@/components/ApplicationsPipeline';
+import { ExperienceTimeline } from '@/components/ExperienceTimeline';
 import {
   GitBranchIcon,
   PaperResumeIcon,
   ClockHistoryIcon,
 } from '@/components/SvgIcons';
-import { Search, Plus, ArrowRight, X, LayoutGrid, Briefcase } from 'lucide-react';
+import { Search, Plus, ArrowRight, X, Layers, Briefcase } from 'lucide-react';
 import clsx from 'clsx';
 
 export default function HomePage() {
   const { manifest, isHydrated, activeBranchId, setActiveBranchId } = useVault();
   const [searchQuery, setSearchQuery] = useState('');
-  const [viewMode, setViewMode] = useState<'tree' | 'focus' | 'tracker'>('tree');
+  const [viewMode, setViewMode] = useState<'tree' | 'focus' | 'tracker' | 'experience'>('tree');
   const [isCreateBranchOpen, setIsCreateBranchOpen] = useState(false);
 
   // Restore view mode preference from localStorage
   useEffect(() => {
     try {
       const saved = localStorage.getItem('rv.viewMode');
-      if (saved === 'tree' || saved === 'focus' || saved === 'tracker') {
+      if (
+        saved === 'tree' ||
+        saved === 'focus' ||
+        saved === 'tracker' ||
+        saved === 'experience'
+      ) {
         setViewMode(saved);
       }
     } catch {}
   }, []);
 
-  const handleToggleView = (mode: 'tree' | 'focus' | 'tracker') => {
+  const handleToggleView = (mode: 'tree' | 'focus' | 'tracker' | 'experience') => {
     setViewMode(mode);
     try {
       localStorage.setItem('rv.viewMode', mode);
@@ -73,6 +80,11 @@ export default function HomePage() {
     if (!manifest) return 0;
     return manifest.versions.filter((v) => !v.deletedAt).length;
   }, [manifest]);
+
+  const totalExperiences = useMemo(
+    () => selectExperiences(manifest).length,
+    [manifest]
+  );
 
   const searchResults = useMemo(
     () => selectSearchResults(manifest, searchQuery),
@@ -130,7 +142,11 @@ export default function HomePage() {
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search resumes, tags, roles, notes…"
+            placeholder={
+              viewMode === 'experience'
+                ? 'Search roles, projects, skills, companies…'
+                : 'Search resumes, tags, roles, notes…'
+            }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white border border-zinc-200 text-xs sm:text-sm placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-900 shadow-xs min-h-[44px]"
@@ -148,50 +164,53 @@ export default function HomePage() {
         </div>
 
         {/* View Switcher & Action Buttons */}
-        <div className="flex items-center justify-between sm:justify-end gap-2.5 flex-shrink-0">
-          <div className="flex items-center p-1 bg-zinc-100 rounded-xl border border-zinc-200/80">
+        <div className="flex flex-col sm:flex-row sm:flex-nowrap items-stretch sm:items-center justify-between sm:justify-end gap-2 flex-shrink-0">
+          <div className="grid grid-cols-4 sm:flex items-center p-1 bg-zinc-100 rounded-xl border border-zinc-200/80 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => handleToggleView('tree')}
+              aria-label="Tree"
               className={clsx(
-                'px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 min-h-[44px]',
+                'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
                 viewMode === 'tree'
                   ? 'bg-white text-zinc-950 shadow-xs font-semibold'
                   : 'text-zinc-500 hover:text-zinc-900'
               )}
             >
               <GitBranchIcon size={13} />
-              <span>Tree</span>
+              <span className="truncate">Tree</span>
             </button>
             <button
               type="button"
               onClick={() => handleToggleView('focus')}
+              aria-label="Focused"
               className={clsx(
-                'px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 min-h-[44px]',
+                'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
                 viewMode === 'focus'
                   ? 'bg-white text-zinc-950 shadow-xs font-semibold'
                   : 'text-zinc-500 hover:text-zinc-900'
               )}
             >
               <PaperResumeIcon size={13} />
-              <span>Focused</span>
+              <span className="truncate">Focused</span>
             </button>
             <button
               type="button"
               onClick={() => handleToggleView('tracker')}
+              aria-label="Tracker"
               className={clsx(
-                'px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 min-h-[44px]',
+                'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
                 viewMode === 'tracker'
                   ? 'bg-white text-zinc-950 shadow-xs font-semibold'
                   : 'text-zinc-500 hover:text-zinc-900'
               )}
             >
-              <Briefcase size={13} />
-              <span>Tracker</span>
+              <Briefcase size={13} className="shrink-0" />
+              <span className="truncate">Tracker</span>
               {manifest?.applications && manifest.applications.length > 0 && (
                 <span
                   className={clsx(
-                    'text-[10px] px-1 rounded font-mono',
+                    'text-[10px] px-1 rounded font-mono shrink-0',
                     viewMode === 'tracker'
                       ? 'bg-zinc-800 text-zinc-200'
                       : 'bg-zinc-200 text-zinc-700'
@@ -201,22 +220,49 @@ export default function HomePage() {
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => handleToggleView('experience')}
+              aria-label="Experience"
+              className={clsx(
+                'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
+                viewMode === 'experience'
+                  ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-900'
+              )}
+            >
+              <Layers size={13} className="shrink-0" />
+              <span className="sm:hidden truncate">Exp</span>
+              <span className="hidden sm:inline">Experience</span>
+              {totalExperiences > 0 && (
+                <span
+                  className={clsx(
+                    'text-[10px] px-1 rounded font-mono shrink-0',
+                    viewMode === 'experience'
+                      ? 'bg-zinc-800 text-zinc-200'
+                      : 'bg-zinc-200 text-zinc-700'
+                  )}
+                >
+                  {totalExperiences}
+                </span>
+              )}
+            </button>
           </div>
 
           <button
             type="button"
             onClick={() => setIsCreateBranchOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-zinc-950 text-white text-xs font-medium hover:bg-zinc-800 transition-colors shadow-xs min-h-[44px]"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-zinc-950 text-white text-xs font-medium hover:bg-zinc-800 transition-colors shadow-xs min-h-[44px] shrink-0 self-start sm:self-auto"
           >
             <Plus size={14} />
             <span className="hidden sm:inline">New Branch</span>
-            <span className="sm:hidden">Branch</span>
+            <span className="sm:hidden">New Branch</span>
           </button>
         </div>
       </div>
 
-      {/* Search Results Mode */}
-      {searchQuery.trim() ? (
+      {/* Search Results Mode (Resumes) */}
+      {searchQuery.trim() && viewMode !== 'experience' ? (
         <div className="space-y-4">
           <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
             <h2 className="text-xs font-mono font-bold text-zinc-500 uppercase tracking-wider">
@@ -279,6 +325,11 @@ export default function HomePage() {
         /* Job Application Tracker View */
         <div className="space-y-4">
           <ApplicationsPipeline />
+        </div>
+      ) : viewMode === 'experience' ? (
+        /* Branch-Wise Career Experience Vault & AI Copy Hub */
+        <div className="space-y-4">
+          <ExperienceTimeline searchQuery={searchQuery} />
         </div>
       ) : (
         /* Focused Single Branch View */
