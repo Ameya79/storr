@@ -131,132 +131,134 @@ export default function HomePage() {
   }
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-4 pb-12">
       {/* Permanent Career Profile Links */}
       <ProfileLinksBar />
 
-      {/* Top Header: Search bar + View Switcher + New Branch button */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Search Input */}
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
-          <input
-            type="text"
-            placeholder={
-              viewMode === 'experience'
-                ? 'Search roles, projects, skills, companies…'
-                : 'Search resumes, tags, roles, notes…'
-            }
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white border border-zinc-200 text-xs sm:text-sm placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-900 shadow-xs min-h-[44px]"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 transition-colors"
-              aria-label="Clear search"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {/* View Switcher & Action Buttons */}
-        <div className="flex flex-col sm:flex-row sm:flex-nowrap items-stretch sm:items-center justify-between sm:justify-end gap-2 flex-shrink-0">
-          <div className="grid grid-cols-4 sm:flex items-center p-1 bg-zinc-100 rounded-xl border border-zinc-200/80 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => handleToggleView('tree')}
-              aria-label="Tree"
-              className={clsx(
-                'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
-                viewMode === 'tree'
-                  ? 'bg-white text-zinc-950 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900'
-              )}
-            >
-              <GitBranchIcon size={13} />
-              <span className="truncate">Tree</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleToggleView('focus')}
-              aria-label="Focused"
-              className={clsx(
-                'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
-                viewMode === 'focus'
-                  ? 'bg-white text-zinc-950 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900'
-              )}
-            >
-              <PaperResumeIcon size={13} />
-              <span className="truncate">Focused</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleToggleView('tracker')}
-              aria-label="Tracker"
-              className={clsx(
-                'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
-                viewMode === 'tracker'
-                  ? 'bg-white text-zinc-950 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900'
-              )}
-            >
-              <Briefcase size={13} className="shrink-0" />
-              <span className="truncate">Tracker</span>
-              {manifest?.applications && manifest.applications.length > 0 && (
-                <span
-                  className={clsx(
-                    'text-[10px] px-1 rounded font-mono shrink-0',
-                    viewMode === 'tracker'
-                      ? 'bg-zinc-800 text-zinc-200'
-                      : 'bg-zinc-200 text-zinc-700'
-                  )}
-                >
-                  {manifest.applications.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleToggleView('experience')}
-              aria-label="Experience"
-              className={clsx(
-                'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
+      {/* Top Navigation Controls: Search + Branch Create on Row 1, Workspace Switcher on Row 2 */}
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-2">
+          {/* Search Input */}
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
+            <input
+              id="vault-global-search"
+              name="vault-global-search"
+              type="text"
+              placeholder={
                 viewMode === 'experience'
-                  ? 'bg-white text-zinc-950 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900'
-              )}
-            >
-              <Layers size={13} className="shrink-0" />
-              <span className="sm:hidden truncate">Exp</span>
-              <span className="hidden sm:inline">Experience</span>
-              {totalExperiences > 0 && (
-                <span
-                  className={clsx(
-                    'text-[10px] px-1 rounded font-mono shrink-0',
-                    viewMode === 'experience'
-                      ? 'bg-zinc-800 text-zinc-200'
-                      : 'bg-zinc-200 text-zinc-700'
-                  )}
-                >
-                  {totalExperiences}
-                </span>
-              )}
-            </button>
+                  ? 'Search roles, projects, skills…'
+                  : 'Search resumes, tags, notes…'
+              }
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-10 py-2 rounded-xl bg-white border border-zinc-200 text-base sm:text-xs placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-900 shadow-2xs min-h-[44px]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 transition-colors"
+                aria-label="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           <button
             type="button"
             onClick={() => setIsCreateBranchOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-zinc-950 text-white text-xs font-medium hover:bg-zinc-800 transition-colors shadow-xs min-h-[44px] shrink-0 self-start sm:self-auto"
+            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-900 text-xs font-mono font-semibold transition-colors shadow-2xs min-h-[44px] whitespace-nowrap shrink-0"
           >
             <Plus size={14} />
+            <span className="sm:hidden">Branch</span>
             <span className="hidden sm:inline">New Branch</span>
-            <span className="sm:hidden">New Branch</span>
+          </button>
+        </div>
+
+        {/* Workspace Mode Switcher */}
+        <div className="grid grid-cols-4 sm:inline-grid sm:w-fit gap-1 p-1 bg-zinc-100 rounded-xl border border-zinc-200/80 w-full">
+          <button
+            type="button"
+            onClick={() => handleToggleView('tree')}
+            aria-label="Tree"
+            className={clsx(
+              'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
+              viewMode === 'tree'
+                ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                : 'text-zinc-500 hover:text-zinc-900'
+            )}
+          >
+            <GitBranchIcon size={13} className="shrink-0" />
+            <span className="truncate">Tree</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleView('focus')}
+            aria-label="Focused"
+            className={clsx(
+              'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
+              viewMode === 'focus'
+                ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                : 'text-zinc-500 hover:text-zinc-900'
+            )}
+          >
+            <PaperResumeIcon size={13} className="shrink-0" />
+            <span className="truncate">Focused</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleView('tracker')}
+            aria-label="Tracker"
+            className={clsx(
+              'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
+              viewMode === 'tracker'
+                ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                : 'text-zinc-500 hover:text-zinc-900'
+            )}
+          >
+            <Briefcase size={13} className="shrink-0" />
+            <span className="truncate">Tracker</span>
+            {manifest?.applications && manifest.applications.length > 0 && (
+              <span
+                className={clsx(
+                  'text-[10px] px-1 rounded font-mono shrink-0',
+                  viewMode === 'tracker'
+                    ? 'bg-zinc-800 text-zinc-200'
+                    : 'bg-zinc-200 text-zinc-700'
+                )}
+              >
+                {manifest.applications.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleView('experience')}
+            aria-label="Experience"
+            className={clsx(
+              'px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-h-[44px] min-w-0',
+              viewMode === 'experience'
+                ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                : 'text-zinc-500 hover:text-zinc-900'
+            )}
+          >
+            <Layers size={13} className="shrink-0" />
+            <span className="sm:hidden truncate">Exp</span>
+            <span className="hidden sm:inline">Experience</span>
+            {totalExperiences > 0 && (
+              <span
+                className={clsx(
+                  'text-[10px] px-1 rounded font-mono shrink-0',
+                  viewMode === 'experience'
+                    ? 'bg-zinc-800 text-zinc-200'
+                    : 'bg-zinc-200 text-zinc-700'
+                )}
+              >
+                {totalExperiences}
+              </span>
+            )}
           </button>
         </div>
       </div>

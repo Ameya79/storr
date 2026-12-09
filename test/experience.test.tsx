@@ -386,10 +386,13 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
   });
 
   describe('5. UI Components, AI Copy Action & Home Switcher Integration', () => {
-    it('AICopyHub copies scoped branch experience to clipboard and toggles live preview', async () => {
+    it('AICopyHub stays collapsed by default, hides empty token counts, copies scoped experience in 1 click, and opens options/preview on demand', async () => {
       render(<AICopyHub selectedBranchId="branch-sde" />);
 
-      const copyBtn = screen.getByRole('button', { name: /Copy SDE for AI/i });
+      // Drawer is collapsed by default for clean mobile chrome reduction
+      expect(screen.queryByRole('group', { name: 'Export format' })).not.toBeInTheDocument();
+
+      const copyBtn = screen.getByRole('button', { name: /Copy SDE/i });
       expect(copyBtn.className).toContain('min-h-[44px]');
 
       await act(async () => {
@@ -402,6 +405,11 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
       expect(copiedPayload).toContain('Mustel Security Scanner');
       expect(copiedPayload).not.toContain('Applied ML Research Intern');
 
+      // Expand Export options drawer
+      const tuneBtn = screen.getByRole('button', { name: /Export options and preview/i });
+      fireEvent.click(tuneBtn);
+      expect(screen.getByRole('group', { name: 'Export format' })).toBeInTheDocument();
+
       // Switch to All Branches scope and toggle preview
       const allBranchesBtn = screen.getByRole('button', { name: /All Branches/i });
       await act(async () => {
@@ -412,17 +420,37 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
       fireEvent.click(previewToggle);
 
       await waitFor(() => {
-        expect(screen.getByText(/Clipboard payload/i)).toBeInTheDocument();
+        expect(screen.getByText(/Clipboard preview/i)).toBeInTheDocument();
         expect(screen.getByText(/Applied ML Research Intern/i)).toBeInTheDocument();
       });
+
+      // Empty vault suppresses token badge & disables Copy button cleanly
+      await act(async () => {
+        useVault.setState((s) => ({
+          ...s,
+          manifest: s.manifest ? { ...s.manifest, experiences: [] } : null,
+        }));
+      });
+      expect(screen.queryAllByText(/tokens/i)).toHaveLength(0);
+      expect(screen.getByText(/Add roles to export/i)).toBeInTheDocument();
+      const firstActionBtn = screen.getAllByRole('button')[0];
+      expect(firstActionBtn).toBeDisabled();
     });
 
-    it('ExperienceTimeline switches branch filters, supports inline delete confirmation, and opens modal', async () => {
+    it('ExperienceTimeline switches branch and type filters, supports inline delete confirmation, and opens modal', async () => {
       render(<ExperienceTimeline />);
 
       // Default active branch is branch-sde (SDE) -> shows Backend Software Engineer & Mustel, hides ML intern
       expect(screen.getByText('Backend Software Engineer')).toBeInTheDocument();
+      expect(screen.getByText('Mustel Security Scanner')).toBeInTheDocument();
       expect(screen.queryByText('Applied ML Research Intern')).not.toBeInTheDocument();
+
+      // Filter by type using clean single-row select
+      const typeSelect = screen.getByLabelText(/Filter experience type/i);
+      fireEvent.change(typeSelect, { target: { value: 'project' } });
+      expect(screen.queryByText('Backend Software Engineer')).not.toBeInTheDocument();
+      expect(screen.getByText('Mustel Security Scanner')).toBeInTheDocument();
+      fireEvent.change(typeSelect, { target: { value: 'all' } });
 
       // Switch to applied-ai filter
       const aiFilterBtn = screen.getByRole('button', { name: 'applied-ai' });
@@ -502,7 +530,7 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
       expect(saved?.links?.[0].url).toBe('https://vercel.com/blog/edge');
     });
 
-    it('HomePage renders Experience tab in view switcher with zero emojis and opens timeline on click', async () => {
+    it('HomePage renders Experience tab in view switcher with zero emojis and opens streamlined timeline on click', async () => {
       const { container } = render(<HomePage />);
 
       const expTab = screen.getByRole('button', { name: /Experience/i });
@@ -512,8 +540,8 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
       fireEvent.click(expTab);
 
       await waitFor(() => {
-        expect(screen.getByText('Career Experience Vault')).toBeInTheDocument();
-        expect(screen.getByText('AI Context Exporter (Claude / ChatGPT)')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Add Experience/i })).toBeInTheDocument();
+        expect(screen.getByText('Copy for Claude / GPT')).toBeInTheDocument();
       });
 
       const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;

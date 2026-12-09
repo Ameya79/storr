@@ -93,9 +93,9 @@ export function ProfileLinksBar({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <div className="w-full mb-3">
+      <div className="w-full">
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 pt-0.5 no-scrollbar text-xs font-mono">
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-nowrap sm:flex-wrap whitespace-nowrap">
             {allEmpty ? (
               <button
                 type="button"

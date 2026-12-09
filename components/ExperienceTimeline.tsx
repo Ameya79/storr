@@ -24,7 +24,6 @@ import {
   Edit2,
   Trash2,
   FolderGit2,
-  Layers,
   Briefcase,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -105,23 +104,6 @@ export function ExperienceTimeline({
     });
   }, [branchFilteredExperiences, categoryFilter, searchQuery]);
 
-  const stats = useMemo(() => {
-    let roles = 0;
-    let projects = 0;
-    let current = 0;
-    for (const exp of branchFilteredExperiences) {
-      if (isProjectKind(exp.kind)) projects++;
-      else roles++;
-      if (exp.isCurrent) current++;
-    }
-    return {
-      total: branchFilteredExperiences.length,
-      roles,
-      projects,
-      current,
-    };
-  }, [branchFilteredExperiences]);
-
   const handleSelectBranchFilter = (id: string | 'all') => {
     setBranchFilter(id);
     if (id !== 'all') {
@@ -165,79 +147,50 @@ export function ExperienceTimeline({
   };
 
   const isSingleItem = visibleExperiences.length === 1;
+  const branchName = lockedBranchId
+    ? branchMap.get(lockedBranchId)?.name || 'Branch'
+    : 'Experience';
 
   return (
-    <div className="space-y-4">
-      {/* Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-zinc-950 text-white flex items-center justify-center shrink-0 shadow-subtle">
-            <Layers size={15} />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-zinc-950 tracking-tight leading-tight">
-              {lockedBranchId
-                ? `${branchMap.get(lockedBranchId)?.name || 'Branch'} Experience`
-                : 'Career Experience Vault'}
-            </h2>
-            <p className="text-[11px] font-sans text-zinc-500 mt-0.5">
-              Branch-wise timeline of roles, projects, links & contributions
-            </p>
-          </div>
+    <div className="space-y-3">
+      {/* Compact Single Header Row: Title + Count + Primary Add Action */}
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200/80">
+        <div className="flex items-baseline gap-2 min-w-0">
+          <h2 className="text-base font-bold text-zinc-950 tracking-tight truncate">
+            {lockedBranchId ? `${branchName} Experience` : 'Experience'}
+          </h2>
+          <span className="text-xs font-mono text-zinc-400 tabular-nums shrink-0">
+            ({visibleExperiences.length})
+          </span>
         </div>
 
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-950 text-white hover:bg-zinc-800 text-xs font-mono font-semibold shadow-xs transition-all active:scale-98 min-h-[44px]"
+          aria-label="Add Experience"
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-950 text-white hover:bg-zinc-800 text-xs font-mono font-semibold shadow-2xs transition-all active:scale-98 min-h-[44px] whitespace-nowrap shrink-0"
         >
           <Plus size={14} />
-          <span>Add Experience</span>
+          <span className="sm:hidden">Add</span>
+          <span className="hidden sm:inline">Add Experience</span>
         </button>
       </div>
 
-      {/* High-Density Summary Ribbon */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 text-xs">
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-zinc-200 shadow-2xs shrink-0">
-          <span className="text-[10px] font-mono text-zinc-400 uppercase font-bold tracking-wider">
-            Total
-          </span>
-          <span className="font-bold text-zinc-950 font-mono">{stats.total}</span>
-        </div>
-        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-800 shadow-2xs shrink-0">
-          <span className="w-2 h-2 rounded-full bg-zinc-900 shrink-0" />
-          <span className="text-[11px] font-sans font-medium">Roles</span>
-          <span className="font-bold font-mono ml-0.5">{stats.roles}</span>
-        </div>
-        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-900 shadow-2xs shrink-0">
-          <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
-          <span className="text-[11px] font-sans font-medium">Projects & OSS</span>
-          <span className="font-bold font-mono ml-0.5">{stats.projects}</span>
-        </div>
-        {stats.current > 0 && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50/70 border border-blue-200 text-blue-900 shadow-2xs shrink-0">
-            <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
-            <span className="text-[11px] font-sans font-medium">Current</span>
-            <span className="font-bold font-mono ml-0.5">{stats.current}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Branch & Type Filters */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-        {!lockedBranchId && (
+      {/* Unified Single-Row Filter Strip: Branch Tabs + Type Filter */}
+      <div className="flex items-center justify-between gap-2">
+        {!lockedBranchId ? (
           <div
             role="group"
             aria-label="Branch experience filter"
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
+            className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
           >
             <button
               type="button"
               onClick={() => handleSelectBranchFilter('all')}
               className={clsx(
-                'px-3 py-2 rounded-xl border text-xs font-mono transition-all shrink-0 min-h-[44px]',
+                'px-3 py-1.5 rounded-xl border text-xs font-mono transition-all shrink-0 min-h-[44px]',
                 branchFilter === 'all'
-                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold shadow-xs'
+                  ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
                   : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
               )}
             >
@@ -252,9 +205,9 @@ export function ExperienceTimeline({
                   type="button"
                   onClick={() => handleSelectBranchFilter(branch.id)}
                   className={clsx(
-                    'px-3 py-2 rounded-xl border text-xs font-mono transition-all flex items-center gap-1.5 shrink-0 min-h-[44px]',
+                    'px-3 py-1.5 rounded-xl border text-xs font-mono transition-all flex items-center gap-1.5 shrink-0 min-h-[44px]',
                     isSelected
-                      ? 'bg-zinc-950 text-white border-zinc-950 font-semibold shadow-xs'
+                      ? 'bg-zinc-950 text-white border-zinc-950 font-semibold'
                       : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
                   )}
                 >
@@ -271,43 +224,38 @@ export function ExperienceTimeline({
               );
             })}
           </div>
+        ) : (
+          <div className="text-xs font-mono text-zinc-500 truncate">
+            Scoped to {branchName} + shared entries
+          </div>
         )}
 
-        {/* Work vs Project filter */}
-        <div className="flex items-center p-1 bg-zinc-100 rounded-xl border border-zinc-200/80 self-start shrink-0">
-          {(
-            [
-              { id: 'all', label: 'All Types' },
-              { id: 'work', label: 'Jobs' },
-              { id: 'project', label: 'Projects' },
-            ] as const
-          ).map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setCategoryFilter(cat.id)}
-              className={clsx(
-                'px-3 py-2 rounded-lg text-xs font-mono transition-all min-h-[44px]',
-                categoryFilter === cat.id
-                  ? 'bg-white text-zinc-950 font-semibold shadow-2xs'
-                  : 'text-zinc-500 hover:text-zinc-900'
-              )}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
+        {/* Compact Single Type Select */}
+        <select
+          id="experience-category-filter"
+          name="experience-category-filter"
+          aria-label="Filter experience type"
+          value={categoryFilter}
+          onChange={(e) =>
+            setCategoryFilter(e.target.value as 'all' | 'work' | 'project')
+          }
+          className="px-2.5 py-2 rounded-xl bg-white border border-zinc-200 text-xs font-mono text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[44px] shrink-0"
+        >
+          <option value="all">All Types</option>
+          <option value="work">Jobs</option>
+          <option value="project">Projects</option>
+        </select>
       </div>
 
-      {/* AI Context Exporter ("Copy Entire Experience for Claude / ChatGPT") */}
+      {/* Compact Single-Row AI Copy Exporter */}
       <AICopyHub
         selectedBranchId={activeFilterBranchId}
         lockToBranch={Boolean(lockedBranchId)}
       />
 
-      {/* Chronological Timeline List */}
+      {/* Chronological Timeline Ledger */}
       {visibleExperiences.length === 0 ? (
-        <div className="p-8 text-center bg-white rounded-2xl border border-dashed border-zinc-200 space-y-3">
+        <div className="p-6 sm:p-8 text-center bg-white rounded-2xl border border-dashed border-zinc-200 space-y-2.5">
           <div className="w-10 h-10 rounded-xl bg-zinc-100 text-zinc-500 flex items-center justify-center mx-auto">
             <Briefcase size={18} />
           </div>
@@ -315,12 +263,12 @@ export function ExperienceTimeline({
             No experience recorded yet
           </h3>
           <p className="text-xs font-sans text-zinc-500 max-w-sm mx-auto leading-relaxed">
-            Store your work history, internships, freelance projects, links, and dates here to sync across devices and copy cleanly into Claude or ChatGPT.
+            Save roles, projects, timelines, and links branch-wise, then copy everything cleanly for Claude or ChatGPT.
           </p>
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-950 text-white text-xs font-mono font-semibold shadow-xs hover:bg-zinc-800 transition-colors mt-1 min-h-[44px]"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-950 text-white text-xs font-mono font-semibold shadow-2xs hover:bg-zinc-800 transition-colors mt-1 min-h-[44px]"
           >
             <Plus size={14} />
             <span>Add First Experience</span>
@@ -353,7 +301,7 @@ export function ExperienceTimeline({
                 className="flex items-stretch gap-3 sm:gap-4 group"
               >
                 {/* Unified Mathematical Timeline Stem */}
-                <div className="relative flex flex-col items-center justify-center flex-shrink-0 w-5 self-stretch">
+                <div className="relative flex flex-col items-center justify-center flex-shrink-0 w-4 sm:w-5 self-stretch">
                   <div
                     className={clsx(
                       'w-0.5 flex-1 bg-zinc-200 transition-opacity',
@@ -362,7 +310,7 @@ export function ExperienceTimeline({
                   />
                   <div
                     className={clsx(
-                      'w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center my-1.5 z-10',
+                      'w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full border-2 flex items-center justify-center my-1.5 z-10',
                       exp.isCurrent
                         ? 'border-zinc-950 bg-zinc-950'
                         : 'border-zinc-400 bg-white'
@@ -381,11 +329,10 @@ export function ExperienceTimeline({
                 </div>
 
                 {/* Experience Card */}
-                <div className="flex-1 min-w-0 bg-white rounded-2xl border border-zinc-200/90 hover:border-zinc-300 shadow-2xs hover:shadow-subtle transition-all p-4 sm:p-5 space-y-3">
-                  {/* Top Title + Badges + Actions */}
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex-1 min-w-0 bg-white rounded-2xl border border-zinc-200/90 hover:border-zinc-300 shadow-2xs transition-all p-4 space-y-2.5">
+                  <div className="space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1 min-w-0">
                         <span
                           className={clsx(
                             'px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold',
@@ -396,7 +343,7 @@ export function ExperienceTimeline({
                         </span>
                         {exp.isCurrent && (
                           <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-semibold">
-                            Active / Present
+                            Present
                           </span>
                         )}
                         {!exp.trackIds || exp.trackIds.length === 0 ? (
@@ -421,66 +368,66 @@ export function ExperienceTimeline({
                         )}
                       </div>
 
-                      <h3 className="text-sm sm:text-base font-bold text-zinc-950 tracking-tight leading-snug">
-                        {exp.title}
-                      </h3>
-
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-sans text-zinc-600">
-                        <span className="font-semibold text-zinc-800">
-                          {exp.organization}
-                        </span>
-                        <span className="text-zinc-300">•</span>
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-500">
-                          <Calendar size={11} />
-                          <span>{dateRange}</span>
-                        </span>
-                        {exp.location && (
-                          <>
-                            <span className="text-zinc-300">•</span>
-                            <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500">
-                              <MapPin size={11} />
-                              <span>{exp.location}</span>
-                            </span>
-                          </>
-                        )}
+                      {/* Compact Action Icons */}
+                      <div className="flex items-center gap-0.5 shrink-0 -mr-1 -mt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleCopySingle(exp)}
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 flex items-center justify-center transition-colors"
+                          title="Copy this entry"
+                          aria-label={`Copy ${exp.title}`}
+                        >
+                          {isCopied ? (
+                            <Check size={14} className="text-emerald-600" />
+                          ) : (
+                            <Copy size={14} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(exp)}
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 flex items-center justify-center transition-colors"
+                          title="Edit experience"
+                          aria-label={`Edit ${exp.title}`}
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDeleteId(isConfirmingDelete ? null : exp.id)
+                          }
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors"
+                          title="Delete experience"
+                          aria-label={`Delete ${exp.title}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
                       </div>
                     </div>
 
-                    {/* Action Controls */}
-                    <div className="flex items-center gap-1 shrink-0 self-start">
-                      <button
-                        type="button"
-                        onClick={() => handleCopySingle(exp)}
-                        className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 flex items-center justify-center transition-colors"
-                        title="Copy this entry"
-                        aria-label={`Copy ${exp.title}`}
-                      >
-                        {isCopied ? (
-                          <Check size={14} className="text-emerald-600" />
-                        ) : (
-                          <Copy size={14} />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(exp)}
-                        className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 flex items-center justify-center transition-colors"
-                        title="Edit experience"
-                        aria-label={`Edit ${exp.title}`}
-                      >
-                        <Edit2 size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmDeleteId(isConfirmingDelete ? null : exp.id)
-                        }
-                        className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors"
-                        title="Delete experience"
-                        aria-label={`Delete ${exp.title}`}
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                    <h3 className="text-sm sm:text-base font-bold text-zinc-950 tracking-tight leading-snug">
+                      {exp.title}
+                    </h3>
+
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-sans text-zinc-600">
+                      <span className="font-semibold text-zinc-800">
+                        {exp.organization}
+                      </span>
+                      <span className="text-zinc-300">•</span>
+                      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-500 tabular-nums">
+                        <Calendar size={11} />
+                        <span>{dateRange}</span>
+                      </span>
+                      {exp.location && (
+                        <>
+                          <span className="text-zinc-300">•</span>
+                          <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500">
+                            <MapPin size={11} />
+                            <span>{exp.location}</span>
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -509,9 +456,9 @@ export function ExperienceTimeline({
                     </div>
                   )}
 
-                  {/* Contributions / What You Did */}
+                  {/* Contributions */}
                   {summaryLines.length > 0 && (
-                    <ul className="space-y-1.5 text-xs font-sans text-zinc-700 leading-relaxed pl-4 list-disc">
+                    <ul className="space-y-1 text-xs font-sans text-zinc-700 leading-relaxed pl-4 list-disc">
                       {summaryLines.map((line, i) => (
                         <li key={i}>
                           {line.replace(/^([-*•]\s+|\d+\.\s+)/, '')}
@@ -520,7 +467,7 @@ export function ExperienceTimeline({
                     </ul>
                   )}
 
-                  {/* Nested Projects Built Inside Role */}
+                  {/* Nested Projects */}
                   {exp.subProjects && exp.subProjects.length > 0 && (
                     <div className="space-y-1.5 pt-1">
                       <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1">
@@ -560,7 +507,7 @@ export function ExperienceTimeline({
                     </div>
                   )}
 
-                  {/* Skills + Reference Links */}
+                  {/* Skills & Reference Links */}
                   {((exp.skills && exp.skills.length > 0) ||
                     (exp.links && exp.links.length > 0)) && (
                     <div className="pt-2 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2">
