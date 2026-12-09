@@ -9,81 +9,117 @@ import {
   PaperResumeIcon,
   ClockHistoryIcon,
 } from '@/components/SvgIcons';
-import { Home, Plus, Settings } from 'lucide-react';
+import {
+  Plus,
+  Settings,
+  Briefcase,
+  FolderGit2,
+  ClipboardList,
+} from 'lucide-react';
 import clsx from 'clsx';
 
 export function TabBar() {
   const pathname = usePathname();
 
-  const navItems = [
+  const mobileNavItems = [
     {
       href: '/',
-      label: 'Home',
-      icon: Home,
+      label: 'Resumes',
+      icon: PaperResumeIcon,
+      match: (p: string | null) =>
+        p === '/' || p?.startsWith('/branch') || p?.startsWith('/view') || p === '/add',
     },
     {
-      href: '/add',
-      label: 'Add Resume',
-      icon: Plus,
-      isAction: true,
+      href: '/experience',
+      label: 'Exp',
+      icon: Briefcase,
+      match: (p: string | null) => p?.startsWith('/experience') ?? false,
+    },
+    {
+      href: '/projects',
+      label: 'Projects',
+      icon: FolderGit2,
+      match: (p: string | null) => p?.startsWith('/projects') ?? false,
+    },
+    {
+      href: '/applications',
+      label: 'Track',
+      icon: ClipboardList,
+      match: (p: string | null) => p?.startsWith('/applications') ?? false,
+    },
+  ];
+
+  const desktopLinks = [
+    {
+      href: '/',
+      label: 'Resumes',
+      icon: PaperResumeIcon,
+      active:
+        pathname === '/' ||
+        pathname?.startsWith('/branch') ||
+        pathname?.startsWith('/view'),
+    },
+    {
+      href: '/experience',
+      label: 'Experience',
+      icon: Briefcase,
+      active: pathname?.startsWith('/experience'),
+    },
+    {
+      href: '/projects',
+      label: 'Projects',
+      icon: FolderGit2,
+      active: pathname?.startsWith('/projects'),
+    },
+    {
+      href: '/applications',
+      label: 'Job Tracker',
+      icon: ClipboardList,
+      active: pathname?.startsWith('/applications'),
+    },
+    {
+      href: '/trash',
+      label: 'Archive / Trash',
+      icon: ClockHistoryIcon,
+      active: pathname === '/trash',
     },
     {
       href: '/settings',
-      label: 'Settings',
+      label: 'Settings & Sync',
       icon: Settings,
+      active: pathname === '/settings',
     },
   ];
 
   return (
     <>
-      {/* Mobile Floating Bottom Dock */}
+      {/* Mobile Bottom Dock */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed bottom-3 left-4 right-4 z-40 lg:hidden pb-safe"
+        className="fixed bottom-3 left-3 right-3 z-40 lg:hidden pb-safe"
       >
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-zinc-200/90 shadow-floating flex items-center justify-around h-16 max-w-sm mx-auto px-4">
-          {navItems.map((item) => {
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-zinc-200/90 shadow-floating grid grid-cols-4 h-16 max-w-md mx-auto px-1.5">
+          {mobileNavItems.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.href;
-
-            if (item.isAction) {
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="flex flex-col items-center justify-center -mt-6 min-w-[52px] min-h-[52px]"
-                  aria-label="Add resume version"
-                >
-                  <motion.div
-                    whileTap={{ scale: 0.92 }}
-                    className="w-12 h-12 rounded-xl bg-zinc-950 text-white flex items-center justify-center shadow-md border border-zinc-800"
-                  >
-                    <Icon size={22} strokeWidth={2.5} />
-                  </motion.div>
-                  <span className="text-[10px] font-mono font-medium text-zinc-500 mt-1">
-                    {item.label}
-                  </span>
-                </Link>
-              );
-            }
+            const isActive = item.match(pathname);
 
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 className={clsx(
-                  'relative flex flex-col items-center justify-center min-w-[48px] min-h-[44px] py-1 transition-colors',
+                  'relative flex flex-col items-center justify-center min-w-[44px] min-h-[44px] py-1.5 rounded-xl transition-colors',
                   isActive ? 'text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-zinc-700'
                 )}
               >
-                <div className="relative">
-                  <Icon size={19} />
-                </div>
-                <span className="text-[11px] leading-tight font-mono mt-0.5">{item.label}</span>
+                <Icon size={18} />
+                <span className="text-[11px] leading-tight font-mono mt-0.5 truncate max-w-full px-1">
+                  {item.label}
+                </span>
                 {isActive && (
                   <motion.div
                     layoutId="tab-indicator"
-                    className="absolute -bottom-1 w-1 h-1 rounded-full bg-zinc-950"
+                    className="absolute bottom-1 w-4 h-0.5 rounded-full bg-zinc-950"
                     transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                   />
                 )}
@@ -116,7 +152,7 @@ export function TabBar() {
           <div className="pt-1">
             <Link
               href="/add"
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-zinc-950 text-white font-medium text-xs shadow-xs hover:bg-zinc-800 active:scale-98 transition-all min-h-[42px]"
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-zinc-950 text-white font-medium text-xs shadow-xs hover:bg-zinc-800 active:scale-98 transition-all min-h-[44px]"
             >
               <Plus size={15} strokeWidth={2.5} />
               <span>Add Resume</span>
@@ -124,51 +160,31 @@ export function TabBar() {
           </div>
 
           {/* Nav Links */}
-          <nav className="space-y-1 pt-3">
-            <Link
-              href="/"
-              className={clsx(
-                'flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono font-medium transition-colors min-h-[38px]',
-                pathname === '/'
-                  ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                  : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-50'
-              )}
-            >
-              <Home size={16} />
-              <span>All Resumes</span>
-            </Link>
-
-            <Link
-              href="/trash"
-              className={clsx(
-                'flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono font-medium transition-colors min-h-[38px]',
-                pathname === '/trash'
-                  ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                  : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-50'
-              )}
-            >
-              <ClockHistoryIcon size={16} />
-              <span>Archive / Trash</span>
-            </Link>
-
-            <Link
-              href="/settings"
-              className={clsx(
-                'flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono font-medium transition-colors min-h-[38px]',
-                pathname === '/settings'
-                  ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                  : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-50'
-              )}
-            >
-              <Settings size={16} />
-              <span>Settings & Sync</span>
-            </Link>
+          <nav className="space-y-1 pt-2">
+            {desktopLinks.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={clsx(
+                    'flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-mono font-medium transition-colors min-h-[40px]',
+                    item.active
+                      ? 'bg-zinc-100 text-zinc-950 font-semibold'
+                      : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-50'
+                  )}
+                >
+                  <Icon size={16} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
           </nav>
         </div>
 
         <div className="border-t border-zinc-100 pt-4 px-2 text-[11px] font-mono text-zinc-400">
-          <p>stor. v2.0</p>
-          <p className="text-[10px] text-zinc-400">Vercel & Next.js Edition</p>
+          <p>storr. v2.0</p>
+          <p className="text-[10px] text-zinc-400">Career & Version Vault</p>
         </div>
       </aside>
     </>

@@ -7,6 +7,8 @@ import {
   useVault,
   selectOrderedBranches,
   selectTrashVersions,
+  selectTrashExperiences,
+  selectTrashDocuments,
   selectProfileLinks,
 } from '@/store/useVault';
 import { getConfig, encodeSetupCode, clearConfig } from '@/lib/config';
@@ -64,6 +66,10 @@ export default function SettingsPage() {
   } = useVault();
 
   const profileLinks = selectProfileLinks(manifest);
+  const totalTrashCount =
+    selectTrashVersions(manifest).length +
+    selectTrashExperiences(manifest).length +
+    selectTrashDocuments(manifest).length;
   const [linksLinkedIn, setLinksLinkedIn] = useState(profileLinks.linkedin || '');
   const [linksGitHub, setLinksGitHub] = useState(profileLinks.github || '');
   const [linksPortfolio, setLinksPortfolio] = useState(profileLinks.portfolio || '');
@@ -119,7 +125,6 @@ export default function SettingsPage() {
   };
 
   const branches = selectOrderedBranches(manifest, true);
-  const trashItems = selectTrashVersions(manifest);
   const config = getConfig();
 
   const handleSyncNow = async () => {
@@ -367,16 +372,16 @@ export default function SettingsPage() {
           </div>
           <div>
             <h3 className="text-xs font-mono font-bold text-zinc-900 uppercase tracking-wider">
-              Archive & Trash ({trashItems.length})
+              Archive & Trash ({totalTrashCount})
             </h3>
             <p className="text-[11px] font-mono text-zinc-400">
-              Soft-deleted resumes kept for 30 days before purge
+              Soft-deleted resumes, roles, projects, and offer letters kept 30 days
             </p>
           </div>
         </div>
         <Link
           href="/trash"
-          className="px-3.5 py-1.5 rounded-xl border border-zinc-200 text-xs font-mono font-medium hover:bg-zinc-50 transition-colors"
+          className="px-3.5 py-2 rounded-xl border border-zinc-200 text-xs font-mono font-medium hover:bg-zinc-50 transition-colors min-h-[44px] inline-flex items-center shrink-0"
         >
           View Trash
         </Link>

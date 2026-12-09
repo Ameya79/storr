@@ -1,4 +1,67 @@
-import { ExperienceKind } from '@/types';
+import { ExperienceKind, VaultDocumentKind } from '@/types';
+
+export interface DocumentKindConfig {
+  kind: VaultDocumentKind;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+}
+
+export const VAULT_DOCUMENT_KIND_META: Record<VaultDocumentKind, DocumentKindConfig> = {
+  'offer-letter': {
+    kind: 'offer-letter',
+    label: 'Offer Letter',
+    shortLabel: 'Offer',
+    badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+  },
+  lor: {
+    kind: 'lor',
+    label: 'Letter of Rec (LOR)',
+    shortLabel: 'LOR',
+    badgeClass: 'bg-blue-50 text-blue-900 border-blue-200',
+  },
+  certificate: {
+    kind: 'certificate',
+    label: 'Certificate',
+    shortLabel: 'Cert',
+    badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+  },
+  transcript: {
+    kind: 'transcript',
+    label: 'Transcript',
+    shortLabel: 'Transcript',
+    badgeClass: 'bg-zinc-100 text-zinc-800 border-zinc-300',
+  },
+  other: {
+    kind: 'other',
+    label: 'Supporting Doc',
+    shortLabel: 'Doc',
+    badgeClass: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+  },
+};
+
+export const DOCUMENT_KINDS_ORDERED: VaultDocumentKind[] = [
+  'offer-letter',
+  'lor',
+  'certificate',
+  'transcript',
+  'other',
+];
+
+export const EXPERIENCE_WORK_KINDS: ExperienceKind[] = [
+  'full-time',
+  'internship',
+  'part-time',
+  'contract',
+  'freelance',
+  'research',
+  'leadership',
+];
+
+export const EXPERIENCE_PROJECT_KINDS: ExperienceKind[] = [
+  'project',
+  'open-source',
+];
 
 export interface ExperienceKindConfig {
   kind: ExperienceKind;

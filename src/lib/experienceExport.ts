@@ -1,6 +1,6 @@
-import { Branch, Experience, ProfileLinks } from '@/types';
-import { formatExperienceRange } from '@/lib/dates';
-import { EXPERIENCE_KIND_META } from '@/lib/experienceMeta';
+import { Branch, Experience, ProfileLinks, VaultDocument } from '@/types';
+import { formatExperienceRange, formatExperienceDate } from '@/lib/dates';
+import { EXPERIENCE_KIND_META, VAULT_DOCUMENT_KIND_META } from '@/lib/experienceMeta';
 
 export type ExperienceExportFormat = 'markdown' | 'ai-prompt' | 'json';
 
@@ -9,6 +9,7 @@ export interface ExperienceExportOptions {
   branchName?: string | null;
   includeProfileLinks?: boolean;
   profileLinks?: ProfileLinks | null;
+  documents?: VaultDocument[];
 }
 
 /**
@@ -130,6 +131,15 @@ export function formatExperiencesForAI(
       payload.profileLinks = options.profileLinks;
     }
 
+    if (options.documents && options.documents.length > 0) {
+      payload.supportingDocuments = options.documents.map((d) => ({
+        kind: VAULT_DOCUMENT_KIND_META[d.kind]?.label || d.kind,
+        title: d.title,
+        issuer: d.issuer || null,
+        issueDate: d.issueDate || null,
+      }));
+    }
+
     payload.experiences = experiences.map((exp) => ({
       title: exp.title,
       organization: exp.organization,
@@ -179,6 +189,16 @@ export function formatExperiencesForAI(
     if (projectSection.length > 0) {
       sections.push(['## Projects & Open Source', ...projectSection].join('\n\n'));
     }
+  }
+
+  if (options.documents && options.documents.length > 0) {
+    const docLines = options.documents.map((doc) => {
+      const kindLabel = VAULT_DOCUMENT_KIND_META[doc.kind]?.label || doc.kind;
+      const issuerPart = doc.issuer?.trim() ? ` - ${doc.issuer.trim()}` : '';
+      const datePart = doc.issueDate ? ` (${formatExperienceDate(doc.issueDate)})` : '';
+      return `- [${kindLabel}] ${doc.title.trim()}${issuerPart}${datePart}`;
+    });
+    sections.push(['## Supporting Letters & Documents', ...docLines].join('\n'));
   }
 
   const markdownBody = sections.join('\n\n---\n\n');

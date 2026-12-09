@@ -111,6 +111,34 @@ export interface Experience {
   deletedAt: ISOTime | null;
 }
 
+export type VaultDocumentKind =
+  | 'offer-letter'
+  | 'lor'
+  | 'certificate'
+  | 'transcript'
+  | 'other';
+
+export interface VaultDocument {
+  id: string;
+  kind: VaultDocumentKind;
+  title: string;
+  issuer?: string;
+  issueDate?: ISODate;
+  /** Optional linked Experience or Project ID */
+  experienceId?: string | null;
+  /** Empty array denotes shared/core document; non-empty maps to specific Branch IDs */
+  trackIds: string[];
+  notes?: string;
+  fileName: string;
+  mime: string;
+  sizeBytes: number;
+  sha256: string;
+  filePath: string; // e.g. "files/docs/{id}.{ext}"
+  createdAt: ISOTime;
+  updatedAt: ISOTime;
+  deletedAt: ISOTime | null;
+}
+
 export interface Manifest {
   schema: 1;
   updatedAt: ISOTime;
@@ -119,8 +147,10 @@ export interface Manifest {
   purgedVersionIds?: string[];
   purgedTrackIds?: string[];
   purgedExperienceIds?: string[];
+  purgedDocumentIds?: string[];
   applications?: Application[];
   experiences?: Experience[];
+  documents?: VaultDocument[];
   links?: ProfileLinks;
 }
 
@@ -140,6 +170,8 @@ export type OutboxOp =
   | { type: 'PURGE_VERSION'; versionId: string }
   | { type: 'UPSERT_EXPERIENCE'; experience: Experience; id: string }
   | { type: 'PURGE_EXPERIENCE'; experienceId: string }
+  | { type: 'UPSERT_DOCUMENT'; document: VaultDocument; id: string }
+  | { type: 'PURGE_DOCUMENT'; documentId: string }
   | { type: 'UPLOAD_BLOB'; path: string; key: string }
   | { type: 'DELETE_BLOB'; path: string };
 

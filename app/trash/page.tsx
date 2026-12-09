@@ -7,9 +7,10 @@ import {
   useVault,
   selectTrashVersions,
   selectTrashExperiences,
+  selectTrashDocuments,
   selectOrderedBranches,
 } from '@/store/useVault';
-import { Version, Experience } from '@/types';
+import { Version, Experience, VaultDocument } from '@/types';
 import { BranchBadge } from '@/components/BranchBadge';
 import { AnimatedBottomSheet } from '@/components/AnimatedBottomSheet';
 import {
@@ -19,7 +20,11 @@ import {
 } from '@/components/SvgIcons';
 import { showToast } from '@/components/ToastContainer';
 import { formatVersionDate, formatExperienceRange } from '@/lib/dates';
-import { EXPERIENCE_KIND_META } from '@/lib/experienceMeta';
+import {
+  EXPERIENCE_KIND_META,
+  VAULT_DOCUMENT_KIND_META,
+} from '@/lib/experienceMeta';
+import { formatFileSize } from '@/lib/files';
 import {
   ArrowLeft,
   RotateCcw,
@@ -36,6 +41,8 @@ export default function TrashPage() {
     purgeVersion,
     restoreExperience,
     purgeExperience,
+    restoreDocument,
+    purgeDocument,
     emptyAllTrash,
   } = useVault();
 
@@ -47,7 +54,12 @@ export default function TrashPage() {
     () => selectTrashExperiences(manifest),
     [manifest]
   );
-  const totalTrashCount = trashVersions.length + trashExperiences.length;
+  const trashDocuments = useMemo(
+    () => selectTrashDocuments(manifest),
+    [manifest]
+  );
+  const totalTrashCount =
+    trashVersions.length + trashExperiences.length + trashDocuments.length;
   const allBranches = useMemo(
     () => selectOrderedBranches(manifest, true),
     [manifest]
@@ -59,6 +71,7 @@ export default function TrashPage() {
 
   const [versionToPurge, setVersionToPurge] = useState<Version | null>(null);
   const [experienceToPurge, setExperienceToPurge] = useState<Experience | null>(null);
+  const [documentToPurge, setDocumentToPurge] = useState<VaultDocument | null>(null);
   const [isEmptyingAll, setIsEmptyingAll] = useState(false);
   const [isPurging, setIsPurging] = useState(false);
   const [isPurgingAll, setIsPurgingAll] = useState(false);
@@ -82,6 +95,11 @@ export default function TrashPage() {
     showToast({ type: 'success', message: `Restored "${exp.title}"` });
   };
 
+  const handleRestoreDocument = async (doc: VaultDocument) => {
+    await restoreDocument(doc.id);
+    showToast({ type: 'success', message: `Restored "${doc.title}"` });
+  };
+
   const handleConfirmPurge = async () => {
     if (isPurging) return;
     if (versionToPurge) {
@@ -101,6 +119,15 @@ export default function TrashPage() {
       } finally {
         setIsPurging(false);
         setExperienceToPurge(null);
+      }
+    } else if (documentToPurge) {
+      setIsPurging(true);
+      try {
+        await purgeDocument(documentToPurge.id);
+        showToast({ type: 'info', message: 'Document permanently deleted' });
+      } finally {
+        setIsPurging(false);
+        setDocumentToPurge(null);
       }
     }
   };
@@ -273,22 +300,82 @@ export default function TrashPage() {
               </div>
             );
           })}
+
+          {trashDocuments.map((doc) => {
+            const docMeta = VAULT_DOCUMENT_KIND_META[doc.kind];
+            const daysLeft = calculateDaysRemaining(doc.deletedAt);
+
+            return (
+              <div
+                key={doc.id}
+                className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-zinc-100 text-zinc-800 border border-zinc-200">
+                      Document • {docMeta.label}
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-400 flex items-center gap-1">
+                      <Clock size={11} />
+                      <span>{daysLeft} days remaining</span>
+                    </span>
+                  </div>
+
+                  <h3 className="text-xs font-bold text-zinc-950 truncate">
+                    {doc.title}
+                  </h3>
+                  <p className="text-[11px] font-mono text-zinc-400">
+                    {doc.fileName} • {formatFileSize(doc.sizeBytes)}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-zinc-100">
+                  <button
+                    type="button"
+                    onClick={() => handleRestoreDocument(doc)}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-900 text-xs font-mono font-medium transition-colors min-h-[44px]"
+                  >
+                    <RotateCcw size={13} className="text-emerald-600" />
+                    <span>Restore</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDocumentToPurge(doc)}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-600 hover:text-zinc-950 text-xs font-mono font-medium transition-colors min-h-[44px]"
+                  >
+                    <Trash2 size={13} />
+                    <span>Purge</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
       {/* Purge Single Confirmation Sheet */}
       <AnimatedBottomSheet
-        isOpen={Boolean(versionToPurge || experienceToPurge)}
+        isOpen={Boolean(versionToPurge || experienceToPurge || documentToPurge)}
         onClose={() => {
           setVersionToPurge(null);
           setExperienceToPurge(null);
+          setDocumentToPurge(null);
         }}
-        title={versionToPurge ? 'Permanently Delete Version?' : 'Permanently Delete Experience?'}
+        title={
+          versionToPurge
+            ? 'Permanently Delete Version?'
+            : documentToPurge
+            ? 'Permanently Delete Document?'
+            : 'Permanently Delete Experience?'
+        }
       >
         <div className="space-y-4 pt-1 text-xs font-mono">
           <p className="text-zinc-600 leading-relaxed">
             {versionToPurge
               ? `This will permanently erase "${versionToPurge.label}" and remove the file from your GitHub repository. This action cannot be undone.`
+              : documentToPurge
+              ? `This will permanently erase "${documentToPurge.title}" and remove "${documentToPurge.fileName}" from your GitHub repository. This action cannot be undone.`
               : `This will permanently erase "${experienceToPurge?.title}" from your vault manifest. This action cannot be undone.`}
           </p>
           <div className="flex gap-2 pt-2">
@@ -298,6 +385,7 @@ export default function TrashPage() {
               onClick={() => {
                 setVersionToPurge(null);
                 setExperienceToPurge(null);
+                setDocumentToPurge(null);
               }}
               className="flex-1 py-2.5 px-4 rounded-xl border border-zinc-200 text-xs font-mono font-medium hover:bg-zinc-50 disabled:opacity-50 min-h-[44px]"
             >

@@ -432,7 +432,7 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
         }));
       });
       expect(screen.queryAllByText(/tokens/i)).toHaveLength(0);
-      expect(screen.getByText(/Add roles to export/i)).toBeInTheDocument();
+      expect(screen.getByText(/Add roles or projects to export/i)).toBeInTheDocument();
       const firstActionBtn = screen.getAllByRole('button')[0];
       expect(firstActionBtn).toBeDisabled();
     });
@@ -530,19 +530,19 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
       expect(saved?.links?.[0].url).toBe('https://vercel.com/blog/edge');
     });
 
-    it('HomePage renders Experience tab in view switcher with zero emojis and opens streamlined timeline on click', async () => {
+    it('HomePage keeps clean Tree and Focused toggle without cramped 4-tab mobile clutter', async () => {
       const { container } = render(<HomePage />);
 
-      const expTab = screen.getByRole('button', { name: /Experience/i });
-      expect(expTab).toBeInTheDocument();
-      expect(expTab.className).toContain('min-h-[44px]');
+      const treeTab = screen.getByRole('button', { name: /^Tree$/i });
+      const focusTab = screen.getByRole('button', { name: /^Focused$/i });
+      expect(treeTab).toBeInTheDocument();
+      expect(focusTab).toBeInTheDocument();
+      expect(treeTab.className).toContain('min-h-[44px]');
+      expect(focusTab.className).toContain('min-h-[44px]');
 
-      fireEvent.click(expTab);
-
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Add Experience/i })).toBeInTheDocument();
-        expect(screen.getByText('Copy for Claude / GPT')).toBeInTheDocument();
-      });
+      // Tracker and Experience moved to dedicated top-level routes cleanly
+      expect(screen.queryByRole('button', { name: /^Experience$/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Tracker$/i })).toBeNull();
 
       const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
       expect(emojiRegex.test(container.textContent || '')).toBe(false);

@@ -12,6 +12,7 @@ import { ToastContainer } from '@/components/ToastContainer';
 import { SyncDot } from '@/src/components/SyncDot';
 import { GitBranchIcon } from '@/components/SvgIcons';
 import { InstallPwaHeaderButton } from '@/components/InstallPwaPrompt';
+import { Settings } from 'lucide-react';
 import Link from 'next/link';
 import clsx from 'clsx';
 
@@ -132,9 +133,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <InstallPwaHeaderButton />
             <SyncDot status={syncStatus} showLabel />
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              className={clsx(
+                'w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors',
+                pathname === '/settings' || pathname === '/trash'
+                  ? 'bg-zinc-950 text-white'
+                  : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100'
+              )}
+            >
+              <Settings size={18} />
+            </Link>
           </div>
         </header>
       )}

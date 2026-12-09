@@ -5,6 +5,7 @@ import {
   Version,
   Application,
   Experience,
+  VaultDocument,
   ProfileLinks,
   OutboxOp,
   SyncStatus,
@@ -105,6 +106,18 @@ interface VaultState {
   restoreExperience: (id: string) => Promise<void>;
   purgeExperience: (id: string) => Promise<void>;
 
+  // Supporting Documents (Offer Letters, LORs, Certificates, Transcripts)
+  addDocument: (
+    docData: Omit<VaultDocument, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>
+  ) => Promise<VaultDocument>;
+  updateDocument: (
+    id: string,
+    updates: Partial<Omit<VaultDocument, 'id' | 'createdAt'>>
+  ) => Promise<void>;
+  softDeleteDocument: (id: string) => Promise<void>;
+  restoreDocument: (id: string) => Promise<void>;
+  purgeDocument: (id: string) => Promise<void>;
+
   // Profile Links
   updateProfileLinks: (links: ProfileLinks) => Promise<void>;
 
@@ -148,8 +161,10 @@ export const createDefaultManifest = (): Manifest => ({
   purgedVersionIds: [],
   purgedTrackIds: [],
   purgedExperienceIds: [],
+  purgedDocumentIds: [],
   applications: [],
   experiences: [],
+  documents: [],
   links: {
     linkedin: '',
     github: '',
@@ -189,6 +204,12 @@ export const useVault = create<VaultState>((set, get) => ({
         const purgedExpSet = new Set(initialManifest.purgedExperienceIds);
         initialManifest.experiences = (initialManifest.experiences || []).filter(
           (e) => !purgedExpSet.has(e.id)
+        );
+      }
+      if (initialManifest.purgedDocumentIds && initialManifest.purgedDocumentIds.length > 0) {
+        const purgedDocSet = new Set(initialManifest.purgedDocumentIds);
+        initialManifest.documents = (initialManifest.documents || []).filter(
+          (d) => !purgedDocSet.has(d.id)
         );
       }
       const initialBranch = initialManifest.tracks[0]?.id || null;
@@ -426,12 +447,34 @@ export const useVault = create<VaultState>((set, get) => ({
       return exp;
     });
 
+    // Reassign or strip deleted branch ID from supporting documents
+    const nextDocuments = (current.documents || []).map((doc) => {
+      if (!doc.deletedAt && doc.trackIds?.includes(id)) {
+        const remainingTrackIds = doc.trackIds.filter((tid) => tid !== id);
+        const reassignedTrackIds =
+          remainingTrackIds.length > 0
+            ? remainingTrackIds
+            : fallbackBranchId
+            ? [fallbackBranchId]
+            : [];
+        const updatedDoc: VaultDocument = {
+          ...doc,
+          trackIds: reassignedTrackIds,
+          updatedAt: now,
+        };
+        additionalOps.push({ type: 'UPSERT_DOCUMENT', document: updatedDoc, id: updatedDoc.id });
+        return updatedDoc;
+      }
+      return doc;
+    });
+
     const nextManifest: Manifest = {
       ...current,
       updatedAt: now,
       tracks: updatedTracks,
       versions: nextVersions,
       experiences: nextExperiences,
+      documents: nextDocuments,
     };
 
     const nextOutbox = [...get().outbox, ...additionalOps];
@@ -720,7 +763,10 @@ export const useVault = create<VaultState>((set, get) => ({
 
     const trashVersions = current.versions.filter((v) => v.deletedAt !== null);
     const trashExperiences = (current.experiences || []).filter((e) => e.deletedAt !== null);
-    if (trashVersions.length === 0 && trashExperiences.length === 0) return;
+    const trashDocuments = (current.documents || []).filter((d) => d.deletedAt !== null);
+    if (trashVersions.length === 0 && trashExperiences.length === 0 && trashDocuments.length === 0) {
+      return;
+    }
 
     const now = new Date().toISOString();
     const trashVersionIds = new Set(trashVersions.map((v) => v.id));
@@ -734,6 +780,19 @@ export const useVault = create<VaultState>((set, get) => ({
     const existingPurgedExps = current.purgedExperienceIds || [];
     const nextPurgedExps = Array.from(new Set([...existingPurgedExps, ...trashExpIds]));
 
+    const trashDocIds = new Set(trashDocuments.map((d) => d.id));
+    const trashDocPaths = new Set(trashDocuments.map((d) => d.filePath));
+    // Unlink any surviving documents attached to purged experiences
+    const documents = (current.documents || [])
+      .filter((d) => !trashDocIds.has(d.id))
+      .map((d) =>
+        d.experienceId && trashExpIds.has(d.experienceId)
+          ? { ...d, experienceId: null, updatedAt: now }
+          : d
+      );
+    const existingPurgedDocs = current.purgedDocumentIds || [];
+    const nextPurgedDocs = Array.from(new Set([...existingPurgedDocs, ...trashDocIds]));
+
     const nextManifest: Manifest = {
       ...current,
       updatedAt: now,
@@ -741,6 +800,8 @@ export const useVault = create<VaultState>((set, get) => ({
       purgedVersionIds: nextPurgedVersions,
       experiences,
       purgedExperienceIds: nextPurgedExps,
+      documents,
+      purgedDocumentIds: nextPurgedDocs,
     };
 
     const ops: OutboxOp[] = [];
@@ -754,8 +815,17 @@ export const useVault = create<VaultState>((set, get) => ({
     for (const exp of trashExperiences) {
       ops.push({ type: 'PURGE_EXPERIENCE', experienceId: exp.id });
     }
+    for (const doc of trashDocuments) {
+      ops.push({ type: 'PURGE_DOCUMENT', documentId: doc.id });
+      ops.push({ type: 'DELETE_BLOB', path: doc.filePath });
+      deleteCachedBlob(doc.filePath).catch(() => {});
+    }
 
-    const nextOutbox = [...get().outbox, ...ops];
+    // Strip un-synced UPLOAD_BLOB ops for purged documents so they are never uploaded after purge
+    const filteredOutbox = get().outbox.filter(
+      (op) => !(op.type === 'UPLOAD_BLOB' && trashDocPaths.has(op.path))
+    );
+    const nextOutbox = [...filteredOutbox, ...ops];
 
     // Synchronous state commit first
     set({ manifest: nextManifest, outbox: nextOutbox });
@@ -1044,15 +1114,208 @@ export const useVault = create<VaultState>((set, get) => ({
     const existingPurged = current.purgedExperienceIds || [];
     const nextPurged = Array.from(new Set([...existingPurged, id]));
 
+    // Preserve attached Offer Letters / LORs independently by unlinking experienceId
+    const unlinkedDocOps: OutboxOp[] = [];
+    const nextDocuments = (current.documents || []).map((doc) => {
+      if (doc.experienceId === id) {
+        const updatedDoc: VaultDocument = { ...doc, experienceId: null, updatedAt: now };
+        unlinkedDocOps.push({ type: 'UPSERT_DOCUMENT', document: updatedDoc, id: updatedDoc.id });
+        return updatedDoc;
+      }
+      return doc;
+    });
+
     const nextManifest: Manifest = {
       ...current,
       updatedAt: now,
       experiences: nextExperiences,
       purgedExperienceIds: nextPurged,
+      documents: nextDocuments,
     };
 
     const op: OutboxOp = { type: 'PURGE_EXPERIENCE', experienceId: id };
+    const nextOutbox = [...get().outbox, op, ...unlinkedDocOps];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+  },
+
+  addDocument: async (docData) => {
+    const current = get().manifest || createDefaultManifest();
+    const now = new Date().toISOString();
+    const newDoc: VaultDocument = {
+      id: crypto.randomUUID(),
+      ...docData,
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const nextDocuments = [newDoc, ...(current.documents || [])];
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      documents: nextDocuments,
+    };
+
+    // Upload blob BEFORE updating manifest metadata so sync two-phase commit stays safe
+    const ops: OutboxOp[] = [
+      { type: 'UPLOAD_BLOB', path: newDoc.filePath, key: newDoc.filePath },
+      { type: 'UPSERT_DOCUMENT', document: newDoc, id: newDoc.id },
+    ];
+    const nextOutbox = [...get().outbox, ...ops];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+    return newDoc;
+  },
+
+  updateDocument: async (id, updates) => {
+    const current = get().manifest;
+    if (!current) return;
+    const now = new Date().toISOString();
+
+    let updatedDoc: VaultDocument | null = null;
+    const nextDocuments = (current.documents || []).map((doc) => {
+      if (doc.id === id) {
+        updatedDoc = { ...doc, ...updates, updatedAt: now };
+        return updatedDoc;
+      }
+      return doc;
+    });
+
+    if (!updatedDoc) return;
+
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      documents: nextDocuments,
+    };
+
+    const op: OutboxOp = { type: 'UPSERT_DOCUMENT', document: updatedDoc, id };
     const nextOutbox = [...get().outbox, op];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+  },
+
+  softDeleteDocument: async (id) => {
+    const current = get().manifest;
+    if (!current) return;
+    const now = new Date().toISOString();
+
+    let updatedDoc: VaultDocument | null = null;
+    const nextDocuments = (current.documents || []).map((doc) => {
+      if (doc.id === id) {
+        updatedDoc = { ...doc, deletedAt: now, updatedAt: now };
+        return updatedDoc;
+      }
+      return doc;
+    });
+
+    if (!updatedDoc) return;
+
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      documents: nextDocuments,
+    };
+
+    const op: OutboxOp = { type: 'UPSERT_DOCUMENT', document: updatedDoc, id };
+    const nextOutbox = [...get().outbox, op];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+  },
+
+  restoreDocument: async (id) => {
+    const current = get().manifest;
+    if (!current) return;
+    const now = new Date().toISOString();
+
+    let updatedDoc: VaultDocument | null = null;
+    const nextDocuments = (current.documents || []).map((doc) => {
+      if (doc.id === id) {
+        updatedDoc = { ...doc, deletedAt: null, updatedAt: now };
+        return updatedDoc;
+      }
+      return doc;
+    });
+
+    if (!updatedDoc) return;
+
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      documents: nextDocuments,
+    };
+
+    const op: OutboxOp = { type: 'UPSERT_DOCUMENT', document: updatedDoc, id };
+    const nextOutbox = [...get().outbox, op];
+
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    requestDebouncedSync();
+  },
+
+  purgeDocument: async (id) => {
+    const current = get().manifest;
+    if (!current) return;
+    const targetDoc = (current.documents || []).find((d) => d.id === id);
+    if (!targetDoc) return;
+
+    const now = new Date().toISOString();
+    const nextDocuments = (current.documents || []).filter((d) => d.id !== id);
+    const existingPurged = current.purgedDocumentIds || [];
+    const nextPurged = Array.from(new Set([...existingPurged, id]));
+
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      documents: nextDocuments,
+      purgedDocumentIds: nextPurged,
+    };
+
+    // Cancel any queued local upload for this blob so it is never pushed after purge
+    const filteredOutbox = get().outbox.filter(
+      (op) => !(op.type === 'UPLOAD_BLOB' && op.path === targetDoc.filePath)
+    );
+    const nextOutbox: OutboxOp[] = [
+      ...filteredOutbox,
+      { type: 'PURGE_DOCUMENT', documentId: id },
+      { type: 'DELETE_BLOB', path: targetDoc.filePath },
+    ];
+
+    deleteCachedBlob(targetDoc.filePath).catch(() => {});
 
     set({ manifest: nextManifest, outbox: nextOutbox });
 
@@ -1247,6 +1510,52 @@ export function selectTrashExperiences(manifest: Manifest | null): Experience[] 
   const purgedSet = new Set(manifest.purgedExperienceIds || []);
   return manifest.experiences
     .filter((exp) => exp && !purgedSet.has(exp.id) && exp.deletedAt !== null)
+    .slice()
+    .sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || ''));
+}
+
+export function selectDocuments(
+  manifest: Manifest | null,
+  options?: {
+    branchId?: string | null;
+    experienceId?: string;
+    includeShared?: boolean;
+    includeDeleted?: boolean;
+  }
+): VaultDocument[] {
+  if (!manifest || !manifest.documents) return [];
+  const purgedSet = new Set(manifest.purgedDocumentIds || []);
+  const branchId = options?.branchId ?? null;
+  const experienceId = options?.experienceId;
+  const includeShared = options?.includeShared ?? true;
+  const includeDeleted = options?.includeDeleted ?? false;
+
+  return manifest.documents
+    .filter((doc) => {
+      if (!doc || !doc.id) return false;
+      if (purgedSet.has(doc.id)) return false;
+      if (!includeDeleted && doc.deletedAt) return false;
+      if (experienceId !== undefined && doc.experienceId !== experienceId) return false;
+      if (branchId) {
+        const isShared = !doc.trackIds || doc.trackIds.length === 0;
+        if (isShared) return includeShared;
+        return doc.trackIds.includes(branchId);
+      }
+      return true;
+    })
+    .slice()
+    .sort((a, b) => {
+      const dateCompare = (b.issueDate || '').localeCompare(a.issueDate || '');
+      if (dateCompare !== 0) return dateCompare;
+      return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    });
+}
+
+export function selectTrashDocuments(manifest: Manifest | null): VaultDocument[] {
+  if (!manifest || !manifest.documents) return [];
+  const purgedSet = new Set(manifest.purgedDocumentIds || []);
+  return manifest.documents
+    .filter((doc) => doc && !purgedSet.has(doc.id) && doc.deletedAt !== null)
     .slice()
     .sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || ''));
 }

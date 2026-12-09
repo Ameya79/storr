@@ -1,4 +1,13 @@
-import { Manifest, OutboxOp, Track, Version, Application, Experience, ProfileLinks } from '@/types';
+import {
+  Manifest,
+  OutboxOp,
+  Track,
+  Version,
+  Application,
+  Experience,
+  VaultDocument,
+  ProfileLinks,
+} from '@/types';
 import {
   getManifest,
   putFile,
@@ -156,6 +165,37 @@ export function hasSemanticManifestDiff(localOrMerged: Manifest, remote: Manifes
     }
   }
 
+  const localPurgedDocs = (localOrMerged.purgedDocumentIds || []).slice().sort().join(',');
+  const remotePurgedDocs = (remote.purgedDocumentIds || []).slice().sort().join(',');
+  if (localPurgedDocs !== remotePurgedDocs) return true;
+
+  const localDocs = localOrMerged.documents || [];
+  const remoteDocs = remote.documents || [];
+  if (localDocs.length !== remoteDocs.length) return true;
+  const remoteDocMap = new Map<string, VaultDocument>();
+  for (const d of remoteDocs) remoteDocMap.set(d.id, d);
+  for (const d of localDocs) {
+    const rd = remoteDocMap.get(d.id);
+    if (!rd) return true;
+    if (
+      d.kind !== rd.kind ||
+      d.title !== rd.title ||
+      (d.issuer || '') !== (rd.issuer || '') ||
+      d.fileName !== rd.fileName ||
+      d.mime !== rd.mime ||
+      d.sizeBytes !== rd.sizeBytes ||
+      d.sha256 !== rd.sha256 ||
+      d.filePath !== rd.filePath ||
+      (d.issueDate || '') !== (rd.issueDate || '') ||
+      (d.notes || '') !== (rd.notes || '') ||
+      (d.experienceId || null) !== (rd.experienceId || null) ||
+      (d.deletedAt || null) !== (rd.deletedAt || null) ||
+      (d.trackIds || []).slice().sort().join(',') !== (rd.trackIds || []).slice().sort().join(',')
+    ) {
+      return true;
+    }
+  }
+
   return false;
 }
 
@@ -177,7 +217,8 @@ export function mergeManifests(
   remote: Manifest,
   pendingPurgeVersionIds: Set<string> = new Set(),
   pendingPurgeTrackIds: Set<string> = new Set(),
-  pendingPurgeExperienceIds: Set<string> = new Set()
+  pendingPurgeExperienceIds: Set<string> = new Set(),
+  pendingPurgeDocumentIds: Set<string> = new Set()
 ): Manifest {
   // Combine all purged IDs from local, remote, and any pending outbox purge ops
   const allPurgedVersionIds = new Set([
@@ -196,6 +237,12 @@ export function mergeManifests(
     ...(local.purgedExperienceIds || []),
     ...(remote.purgedExperienceIds || []),
     ...pendingPurgeExperienceIds,
+  ]);
+
+  const allPurgedDocumentIds = new Set([
+    ...(local.purgedDocumentIds || []),
+    ...(remote.purgedDocumentIds || []),
+    ...pendingPurgeDocumentIds,
   ]);
 
   // Merge Tracks with deduplication by ID and trimmed lowercase name
@@ -355,6 +402,35 @@ export function mergeManifests(
 
   const mergedExperiences = Array.from(expMap.values());
 
+  // Merge Supporting Documents with ID deduplication and Last-Write-Wins (updatedAt)
+  const docMap = new Map<string, VaultDocument>();
+  for (const doc of remote.documents || []) {
+    if (!doc || !doc.id) continue;
+    if (allPurgedDocumentIds.has(doc.id)) continue;
+    docMap.set(doc.id, doc);
+  }
+
+  for (const doc of local.documents || []) {
+    if (!doc || !doc.id) continue;
+    if (allPurgedDocumentIds.has(doc.id)) continue;
+    const existing = docMap.get(doc.id);
+    if (!existing) {
+      docMap.set(doc.id, doc);
+    } else {
+      const localTime = parseSafeTime(doc.updatedAt);
+      const remoteTime = parseSafeTime(existing.updatedAt);
+      if (localTime > remoteTime) {
+        docMap.set(doc.id, doc);
+      } else if (remoteTime === localTime) {
+        if (doc.deletedAt && !existing.deletedAt) {
+          docMap.set(doc.id, doc);
+        }
+      }
+    }
+  }
+
+  const mergedDocuments = Array.from(docMap.values());
+
   return {
     schema: 1,
     updatedAt: new Date().toISOString(),
@@ -363,8 +439,10 @@ export function mergeManifests(
     purgedVersionIds: Array.from(allPurgedVersionIds),
     purgedTrackIds: Array.from(allPurgedTrackIds),
     purgedExperienceIds: Array.from(allPurgedExperienceIds),
+    purgedDocumentIds: Array.from(allPurgedDocumentIds),
     applications: mergedApplications,
     experiences: mergedExperiences,
+    documents: mergedDocuments,
     links: mergedLinks,
   };
 }
@@ -425,7 +503,27 @@ export function purgeExpiredTrash(manifest: Manifest): {
     retainedExperiences.push(exp);
   }
 
-  if (purgedOps.length === 0 && newlyPurgedTrackIds.length === 0 && newlyPurgedExpIds.length === 0) {
+  const retainedDocuments: VaultDocument[] = [];
+  const newlyPurgedDocIds: string[] = [];
+  for (const doc of manifest.documents || []) {
+    if (doc.deletedAt) {
+      const deletedTime = new Date(doc.deletedAt).getTime();
+      if (now - deletedTime > THIRTY_DAYS_MS) {
+        newlyPurgedDocIds.push(doc.id);
+        purgedOps.push({ type: 'PURGE_DOCUMENT', documentId: doc.id });
+        purgedOps.push({ type: 'DELETE_BLOB', path: doc.filePath });
+        continue;
+      }
+    }
+    retainedDocuments.push(doc);
+  }
+
+  if (
+    purgedOps.length === 0 &&
+    newlyPurgedTrackIds.length === 0 &&
+    newlyPurgedExpIds.length === 0 &&
+    newlyPurgedDocIds.length === 0
+  ) {
     return { manifest, purgedOps: [] };
   }
 
@@ -438,6 +536,9 @@ export function purgeExpiredTrash(manifest: Manifest): {
   const nextPurgedExperiences = Array.from(
     new Set([...(manifest.purgedExperienceIds || []), ...newlyPurgedExpIds])
   );
+  const nextPurgedDocuments = Array.from(
+    new Set([...(manifest.purgedDocumentIds || []), ...newlyPurgedDocIds])
+  );
 
   return {
     manifest: {
@@ -449,6 +550,8 @@ export function purgeExpiredTrash(manifest: Manifest): {
       purgedTrackIds: nextPurgedTracks,
       experiences: retainedExperiences,
       purgedExperienceIds: nextPurgedExperiences,
+      documents: retainedDocuments,
+      purgedDocumentIds: nextPurgedDocuments,
     },
     purgedOps,
   };
@@ -495,11 +598,14 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
     const pendingPurgeVersionIds = new Set<string>();
     const pendingPurgeTrackIds = new Set<string>();
     const pendingPurgeExperienceIds = new Set<string>();
+    const pendingPurgeDocumentIds = new Set<string>();
     for (const op of currentOutbox) {
       if (op.type === 'PURGE_VERSION') {
         pendingPurgeVersionIds.add(op.versionId);
       } else if (op.type === 'PURGE_EXPERIENCE') {
         pendingPurgeExperienceIds.add(op.experienceId);
+      } else if (op.type === 'PURGE_DOCUMENT') {
+        pendingPurgeDocumentIds.add(op.documentId);
       }
     }
 
@@ -523,7 +629,8 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
           remoteRes.manifest,
           pendingPurgeVersionIds,
           pendingPurgeTrackIds,
-          pendingPurgeExperienceIds
+          pendingPurgeExperienceIds,
+          pendingPurgeDocumentIds
         );
       } else {
         mergedManifest = localManifest;
@@ -594,7 +701,8 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
                 rePull.manifest,
                 pendingPurgeVersionIds,
                 pendingPurgeTrackIds,
-                pendingPurgeExperienceIds
+                pendingPurgeExperienceIds,
+                pendingPurgeDocumentIds
               );
             }
             continue;
@@ -650,7 +758,9 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
           op.type === 'RESTORE_VERSION' ||
           op.type === 'PURGE_VERSION' ||
           op.type === 'UPSERT_EXPERIENCE' ||
-          op.type === 'PURGE_EXPERIENCE'
+          op.type === 'PURGE_EXPERIENCE' ||
+          op.type === 'UPSERT_DOCUMENT' ||
+          op.type === 'PURGE_DOCUMENT'
       ),
     ]);
 

@@ -28,6 +28,75 @@ export function isAllowedFileType(file: File): { ok: boolean; error?: string } {
   return { ok: true };
 }
 
+/**
+ * Validates optional supporting vault documents (Offer Letters, LORs, Certificates):
+ * supports PDF, DOCX, PNG, JPG/JPEG, and WebP up to 25 MB.
+ */
+export function isAllowedDocumentFile(file: File): {
+  ok: boolean;
+  ext?: 'pdf' | 'docx' | 'png' | 'jpg' | 'webp';
+  mime?: string;
+  error?: string;
+} {
+  const name = (file.name || '').toLowerCase();
+  const type = (file.type || '').toLowerCase();
+
+  let ext: 'pdf' | 'docx' | 'png' | 'jpg' | 'webp' | null = null;
+  let mime = file.type || '';
+
+  if (type === 'application/pdf' || name.endsWith('.pdf')) {
+    ext = 'pdf';
+    mime = 'application/pdf';
+  } else if (
+    type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    name.endsWith('.docx')
+  ) {
+    ext = 'docx';
+    mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  } else if (type === 'image/png' || name.endsWith('.png')) {
+    ext = 'png';
+    mime = 'image/png';
+  } else if (type === 'image/jpeg' || type === 'image/jpg' || name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+    ext = 'jpg';
+    mime = 'image/jpeg';
+  } else if (type === 'image/webp' || name.endsWith('.webp')) {
+    ext = 'webp';
+    mime = 'image/webp';
+  }
+
+  if (!ext) {
+    return {
+      ok: false,
+      error: 'Only PDF, DOCX, PNG, JPG, or WebP files are supported.',
+    };
+  }
+
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    return {
+      ok: false,
+      error: `File is too large (${formatFileSize(file.size)}). Maximum upload size is 25 MB.`,
+    };
+  }
+
+  return { ok: true, ext, mime };
+}
+
+/**
+ * Sanitizes external URLs cleanly: rejects unsafe schemes (javascript:, data:) and defaults missing protocol to https://.
+ */
+export function normalizeSafeUrl(rawUrl: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('data:') || lower.startsWith('vbscript:')) {
+    return '';
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
+}
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

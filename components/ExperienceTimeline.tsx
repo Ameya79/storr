@@ -5,13 +5,21 @@ import {
   useVault,
   selectOrderedBranches,
   selectExperiences,
+  selectDocuments,
 } from '@/store/useVault';
-import { Branch, Experience } from '@/types';
+import { Branch, Experience, VaultDocument } from '@/types';
 import { formatExperienceRange } from '@/lib/dates';
-import { EXPERIENCE_KIND_META, isProjectKind } from '@/lib/experienceMeta';
+import {
+  EXPERIENCE_KIND_META,
+  VAULT_DOCUMENT_KIND_META,
+  isProjectKind,
+} from '@/lib/experienceMeta';
 import { formatSingleExperienceMarkdown } from '@/lib/experienceExport';
+import { formatFileSize } from '@/lib/files';
 import { AICopyHub } from '@/components/AICopyHub';
 import { ExperienceModal } from '@/components/ExperienceModal';
+import { DocumentModal } from '@/components/DocumentModal';
+import { DocumentViewerModal } from '@/components/DocumentViewerModal';
 import { showToast } from '@/components/ToastContainer';
 import {
   Plus,
@@ -25,19 +33,25 @@ import {
   Trash2,
   FolderGit2,
   Briefcase,
+  FileText,
+  Eye,
+  Upload,
 } from 'lucide-react';
 import clsx from 'clsx';
 
 interface ExperienceTimelineProps {
   /** When set (e.g. inside /branch/[id]), locks filtering to this branch */
   lockedBranchId?: string | null;
-  /** Optional external search filter from Home search box */
+  /** Optional external search filter from page search box */
   searchQuery?: string;
+  /** Restricts visible list cleanly to Work Roles ('work'), Projects ('project'), or All ('all') */
+  sectionMode?: 'work' | 'project' | 'all';
 }
 
 export function ExperienceTimeline({
   lockedBranchId = null,
   searchQuery = '',
+  sectionMode = 'all',
 }: ExperienceTimelineProps) {
   const {
     manifest,
@@ -45,6 +59,8 @@ export function ExperienceTimeline({
     setActiveBranchId,
     softDeleteExperience,
     restoreExperience,
+    softDeleteDocument,
+    restoreDocument,
   } = useVault();
 
   const branches = useMemo(() => selectOrderedBranches(manifest), [manifest]);
@@ -57,15 +73,30 @@ export function ExperienceTimeline({
     if (lockedBranchId) return lockedBranchId;
     return activeBranchId || 'all';
   });
-  const [categoryFilter, setCategoryFilter] = useState<
-    'all' | 'work' | 'project'
-  >('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'work' | 'project'>(
+    sectionMode
+  );
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingExperience, setEditingExperience] = useState<Experience | null>(
     null
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Offer Letters / LORs modals & confirmation
+  const [isDocModalOpen, setIsDocModalOpen] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<VaultDocument | null>(null);
+  const [defaultDocExperienceId, setDefaultDocExperienceId] = useState<
+    string | null
+  >(null);
+  const [viewingDoc, setViewingDoc] = useState<VaultDocument | null>(null);
+  const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(
+    null
+  );
+
+  useEffect(() => {
+    setCategoryFilter(sectionMode);
+  }, [sectionMode]);
 
   useEffect(() => {
     if (!lockedBranchId && branchFilter !== 'all' && !branchMap.has(branchFilter)) {
@@ -74,6 +105,7 @@ export function ExperienceTimeline({
   }, [lockedBranchId, branchFilter, branchMap]);
 
   const activeFilterBranchId = lockedBranchId || branchFilter;
+  const effectiveCategoryFilter = sectionMode !== 'all' ? sectionMode : categoryFilter;
 
   const branchFilteredExperiences = useMemo(() => {
     return selectExperiences(manifest, {
@@ -82,11 +114,40 @@ export function ExperienceTimeline({
     });
   }, [manifest, activeFilterBranchId]);
 
+  const branchFilteredDocuments = useMemo(() => {
+    return selectDocuments(manifest, {
+      branchId: activeFilterBranchId === 'all' ? null : activeFilterBranchId,
+      includeShared: true,
+    });
+  }, [manifest, activeFilterBranchId]);
+
+  const docsByExperienceId = useMemo(() => {
+    const map = new Map<string, VaultDocument[]>();
+    for (const doc of branchFilteredDocuments) {
+      if (!doc.experienceId) continue;
+      const list = map.get(doc.experienceId) || [];
+      list.push(doc);
+      map.set(doc.experienceId, list);
+    }
+    return map;
+  }, [branchFilteredDocuments]);
+
+  const standaloneDocuments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return branchFilteredDocuments.filter((doc) => {
+      if (!q) return true;
+      const text = [doc.title, doc.issuer || '', doc.fileName, doc.notes || '']
+        .join(' ')
+        .toLowerCase();
+      return text.includes(q);
+    });
+  }, [branchFilteredDocuments, searchQuery]);
+
   const visibleExperiences = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return branchFilteredExperiences.filter((exp) => {
-      if (categoryFilter === 'work' && isProjectKind(exp.kind)) return false;
-      if (categoryFilter === 'project' && !isProjectKind(exp.kind)) return false;
+      if (effectiveCategoryFilter === 'work' && isProjectKind(exp.kind)) return false;
+      if (effectiveCategoryFilter === 'project' && !isProjectKind(exp.kind)) return false;
       if (!q) return true;
 
       const haystack = [
@@ -102,7 +163,7 @@ export function ExperienceTimeline({
 
       return haystack.includes(q);
     });
-  }, [branchFilteredExperiences, categoryFilter, searchQuery]);
+  }, [branchFilteredExperiences, effectiveCategoryFilter, searchQuery]);
 
   const handleSelectBranchFilter = (id: string | 'all') => {
     setBranchFilter(id);
@@ -119,6 +180,18 @@ export function ExperienceTimeline({
   const openEditModal = (exp: Experience) => {
     setEditingExperience(exp);
     setIsModalOpen(true);
+  };
+
+  const openAddDocModal = (expId: string | null = null) => {
+    setEditingDoc(null);
+    setDefaultDocExperienceId(expId);
+    setIsDocModalOpen(true);
+  };
+
+  const openEditDocModal = (doc: VaultDocument) => {
+    setEditingDoc(doc);
+    setDefaultDocExperienceId(doc.experienceId || null);
+    setIsDocModalOpen(true);
   };
 
   const handleCopySingle = async (exp: Experience) => {
@@ -146,37 +219,88 @@ export function ExperienceTimeline({
     });
   };
 
+  const handleDeleteDocConfirm = async (doc: VaultDocument) => {
+    await softDeleteDocument(doc.id);
+    setConfirmDeleteDocId(null);
+    showToast({
+      type: 'info',
+      message: `"${doc.title}" moved to Trash`,
+      actionLabel: 'Undo',
+      onAction: () => {
+        restoreDocument(doc.id);
+      },
+    });
+  };
+
   const isSingleItem = visibleExperiences.length === 1;
   const branchName = lockedBranchId
     ? branchMap.get(lockedBranchId)?.name || 'Branch'
-    : 'Experience';
+    : 'Career';
+
+  const sectionHeading =
+    sectionMode === 'project'
+      ? lockedBranchId
+        ? `${branchName} Projects`
+        : 'Projects'
+      : sectionMode === 'work'
+      ? lockedBranchId
+        ? `${branchName} Experience`
+        : 'Experience'
+      : lockedBranchId
+      ? `${branchName} Experience`
+      : 'Experience';
+
+  const addLabelShort = sectionMode === 'project' ? 'Project' : 'Role';
+  const addLabelDesktop =
+    sectionMode === 'project'
+      ? 'Add Project'
+      : sectionMode === 'work'
+      ? 'Add Experience'
+      : 'Add Entry';
+
+  const showDocumentsSection = sectionMode === 'work' || sectionMode === 'all';
 
   return (
-    <div className="space-y-3">
-      {/* Compact Single Header Row: Title + Count + Primary Add Action */}
+    <div className="space-y-3.5">
+      {/* Compact Header Row: Title + Count + Add Action */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200/80">
         <div className="flex items-baseline gap-2 min-w-0">
           <h2 className="text-base font-bold text-zinc-950 tracking-tight truncate">
-            {lockedBranchId ? `${branchName} Experience` : 'Experience'}
+            {sectionHeading}
           </h2>
           <span className="text-xs font-mono text-zinc-400 tabular-nums shrink-0">
             ({visibleExperiences.length})
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          aria-label="Add Experience"
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-950 text-white hover:bg-zinc-800 text-xs font-mono font-semibold shadow-2xs transition-all active:scale-98 min-h-[44px] whitespace-nowrap shrink-0"
-        >
-          <Plus size={14} />
-          <span className="sm:hidden">Add</span>
-          <span className="hidden sm:inline">Add Experience</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {showDocumentsSection && (
+            <button
+              type="button"
+              onClick={() => openAddDocModal(null)}
+              aria-label="Add Offer Letter or LOR"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-900 text-xs font-mono font-medium transition-colors min-h-[44px] whitespace-nowrap"
+            >
+              <Upload size={13} />
+              <span className="sm:hidden">Letter</span>
+              <span className="hidden sm:inline">Offer / LOR</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={openAddModal}
+            aria-label={addLabelDesktop}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-950 text-white hover:bg-zinc-800 text-xs font-mono font-semibold shadow-2xs transition-all active:scale-98 min-h-[44px] whitespace-nowrap"
+          >
+            <Plus size={14} />
+            <span className="sm:hidden">{addLabelShort}</span>
+            <span className="hidden sm:inline">{addLabelDesktop}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Unified Single-Row Filter Strip: Branch Tabs + Type Filter */}
+      {/* Unified Filter Strip: Branch Tabs (+ optional Type Select when sectionMode === 'all') */}
       <div className="flex items-center justify-between gap-2">
         {!lockedBranchId ? (
           <div
@@ -230,24 +354,25 @@ export function ExperienceTimeline({
           </div>
         )}
 
-        {/* Compact Single Type Select */}
-        <select
-          id="experience-category-filter"
-          name="experience-category-filter"
-          aria-label="Filter experience type"
-          value={categoryFilter}
-          onChange={(e) =>
-            setCategoryFilter(e.target.value as 'all' | 'work' | 'project')
-          }
-          className="px-2.5 py-2 rounded-xl bg-white border border-zinc-200 text-xs font-mono text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[44px] shrink-0"
-        >
-          <option value="all">All Types</option>
-          <option value="work">Jobs</option>
-          <option value="project">Projects</option>
-        </select>
+        {sectionMode === 'all' && (
+          <select
+            id="experience-category-filter"
+            name="experience-category-filter"
+            aria-label="Filter experience type"
+            value={categoryFilter}
+            onChange={(e) =>
+              setCategoryFilter(e.target.value as 'all' | 'work' | 'project')
+            }
+            className="px-2.5 py-2 rounded-xl bg-white border border-zinc-200 text-xs font-mono text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[44px] shrink-0"
+          >
+            <option value="all">All Types</option>
+            <option value="work">Jobs</option>
+            <option value="project">Projects</option>
+          </select>
+        )}
       </div>
 
-      {/* Compact Single-Row AI Copy Exporter */}
+      {/* Unified AI Copy Exporter: ALWAYS exports Roles + Projects + Links + Docs */}
       <AICopyHub
         selectedBranchId={activeFilterBranchId}
         lockToBranch={Boolean(lockedBranchId)}
@@ -257,13 +382,21 @@ export function ExperienceTimeline({
       {visibleExperiences.length === 0 ? (
         <div className="p-6 sm:p-8 text-center bg-white rounded-2xl border border-dashed border-zinc-200 space-y-2.5">
           <div className="w-10 h-10 rounded-xl bg-zinc-100 text-zinc-500 flex items-center justify-center mx-auto">
-            <Briefcase size={18} />
+            {sectionMode === 'project' ? (
+              <FolderGit2 size={18} />
+            ) : (
+              <Briefcase size={18} />
+            )}
           </div>
           <h3 className="text-xs font-mono font-bold text-zinc-900 uppercase tracking-wider">
-            No experience recorded yet
+            {sectionMode === 'project'
+              ? 'No projects recorded yet'
+              : 'No work roles recorded yet'}
           </h3>
           <p className="text-xs font-sans text-zinc-500 max-w-sm mx-auto leading-relaxed">
-            Save roles, projects, timelines, and links branch-wise, then copy everything cleanly for Claude or ChatGPT.
+            {sectionMode === 'project'
+              ? 'Save side projects, shipped systems, and open-source links branch-wise. Copy Context above always exports both roles and projects.'
+              : 'Save jobs, internships, timelines, links, and optional offer letters or LORs branch-wise.'}
           </p>
           <button
             type="button"
@@ -271,7 +404,11 @@ export function ExperienceTimeline({
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-950 text-white text-xs font-mono font-semibold shadow-2xs hover:bg-zinc-800 transition-colors mt-1 min-h-[44px]"
           >
             <Plus size={14} />
-            <span>Add First Experience</span>
+            <span>
+              {sectionMode === 'project'
+                ? 'Add First Project'
+                : 'Add First Role'}
+            </span>
           </button>
         </div>
       ) : (
@@ -292,6 +429,7 @@ export function ExperienceTimeline({
               .split(/\r?\n/)
               .map((l) => l.trim())
               .filter(Boolean);
+            const attachedDocs = docsByExperienceId.get(exp.id) || [];
             const isConfirmingDelete = confirmDeleteId === exp.id;
             const isCopied = copiedId === exp.id;
 
@@ -328,7 +466,7 @@ export function ExperienceTimeline({
                   />
                 </div>
 
-                {/* Experience Card */}
+                {/* Experience / Project Card */}
                 <div className="flex-1 min-w-0 bg-white rounded-2xl border border-zinc-200/90 hover:border-zinc-300 shadow-2xs transition-all p-4 space-y-2.5">
                   <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
@@ -387,7 +525,7 @@ export function ExperienceTimeline({
                           type="button"
                           onClick={() => openEditModal(exp)}
                           className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 flex items-center justify-center transition-colors"
-                          title="Edit experience"
+                          title="Edit entry"
                           aria-label={`Edit ${exp.title}`}
                         >
                           <Edit2 size={14} />
@@ -398,7 +536,7 @@ export function ExperienceTimeline({
                             setConfirmDeleteId(isConfirmingDelete ? null : exp.id)
                           }
                           className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors"
-                          title="Delete experience"
+                          title="Delete entry"
                           aria-label={`Delete ${exp.title}`}
                         >
                           <Trash2 size={14} />
@@ -467,12 +605,12 @@ export function ExperienceTimeline({
                     </ul>
                   )}
 
-                  {/* Nested Projects */}
+                  {/* Nested Sub-Projects */}
                   {exp.subProjects && exp.subProjects.length > 0 && (
                     <div className="space-y-1.5 pt-1">
                       <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1">
                         <FolderGit2 size={11} />
-                        <span>Projects</span>
+                        <span>Sub-Projects</span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {exp.subProjects.map((proj) => (
@@ -504,6 +642,50 @@ export function ExperienceTimeline({
                           </div>
                         ))}
                       </div>
+                    </div>
+                  )}
+
+                  {/* Attached Offer Letters / LORs */}
+                  {(attachedDocs.length > 0 || showDocumentsSection) && (
+                    <div className="pt-1.5 space-y-1.5">
+                      {attachedDocs.map((doc) => {
+                        const docMeta = VAULT_DOCUMENT_KIND_META[doc.kind];
+                        return (
+                          <div
+                            key={doc.id}
+                            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200/80"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText size={13} className="text-zinc-500 shrink-0" />
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-zinc-200 text-[10px] font-mono font-semibold text-zinc-700 shrink-0">
+                                {docMeta.shortLabel}
+                              </span>
+                              <span className="text-xs font-sans font-medium text-zinc-900 truncate">
+                                {doc.title}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setViewingDoc(doc)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] font-mono text-zinc-800 shrink-0 min-h-[36px]"
+                            >
+                              <Eye size={12} />
+                              <span>View</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      {showDocumentsSection && (
+                        <button
+                          type="button"
+                          onClick={() => openAddDocModal(exp.id)}
+                          className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-500 hover:text-zinc-950 transition-colors min-h-[36px] px-1"
+                        >
+                          <Plus size={11} />
+                          <span>Attach Offer Letter / LOR</span>
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -553,7 +735,153 @@ export function ExperienceTimeline({
         </div>
       )}
 
-      {/* Add / Edit Modal */}
+      {/* Optional Supporting Documents Vault (Offer Letters, LORs, Certificates) */}
+      {showDocumentsSection && (
+        <section
+          aria-label="Supporting Offer Letters and LORs"
+          className="pt-4 border-t border-zinc-200/80 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-xs font-mono font-bold text-zinc-900 uppercase tracking-wider">
+                Offer Letters &amp; LORs ({standaloneDocuments.length})
+              </h3>
+              <p className="text-[11px] font-sans text-zinc-500">
+                Optional private storage for offer letters, recommendation letters, and certificates
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openAddDocModal(null)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-mono font-medium text-zinc-800 min-h-[44px] shrink-0"
+            >
+              <Plus size={13} />
+              <span>Add</span>
+            </button>
+          </div>
+
+          {standaloneDocuments.length === 0 ? (
+            <div className="p-4 rounded-xl bg-zinc-50/70 border border-dashed border-zinc-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText size={16} className="text-zinc-400 shrink-0" />
+                <p className="text-xs font-sans text-zinc-500 truncate">
+                  No offer letters or LORs stored yet (optional).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openAddDocModal(null)}
+                className="text-xs font-mono font-semibold text-zinc-900 hover:underline shrink-0 min-h-[44px] px-2"
+              >
+                Upload
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {standaloneDocuments.map((doc) => {
+                const docMeta = VAULT_DOCUMENT_KIND_META[doc.kind];
+                const linkedExp = doc.experienceId
+                  ? manifest?.experiences?.find((e) => e.id === doc.experienceId)
+                  : null;
+                const isConfirmingDocDelete = confirmDeleteDocId === doc.id;
+
+                return (
+                  <div
+                    key={doc.id}
+                    className="p-3.5 rounded-xl bg-white border border-zinc-200 shadow-2xs space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0 pt-0.5">
+                        <span
+                          className={clsx(
+                            'px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold',
+                            docMeta.badgeClass
+                          )}
+                        >
+                          {docMeta.label}
+                        </span>
+                        <span className="text-[10px] font-mono text-zinc-400">
+                          {formatFileSize(doc.sizeBytes)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-0.5 shrink-0 -mr-1 -mt-1">
+                        <button
+                          type="button"
+                          onClick={() => setViewingDoc(doc)}
+                          aria-label={`View ${doc.title}`}
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 flex items-center justify-center transition-colors"
+                        >
+                          <Eye size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditDocModal(doc)}
+                          aria-label={`Edit ${doc.title}`}
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 flex items-center justify-center transition-colors"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDeleteDocId(isConfirmingDocDelete ? null : doc.id)
+                          }
+                          aria-label={`Delete ${doc.title}`}
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-bold text-zinc-950 truncate">
+                        {doc.title}
+                      </h4>
+                      <p className="text-[11px] font-sans text-zinc-500 truncate">
+                        {doc.issuer || doc.fileName}
+                        {doc.issueDate ? ` • ${doc.issueDate}` : ''}
+                      </p>
+                      {linkedExp && (
+                        <p className="text-[10px] font-mono text-zinc-400 truncate mt-0.5">
+                          Linked: {linkedExp.title}
+                        </p>
+                      )}
+                    </div>
+
+                    {isConfirmingDocDelete && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-rose-900 font-sans truncate">
+                          Move to Trash?
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDocId(null)}
+                            className="px-2.5 py-1 rounded bg-white border border-zinc-200 text-zinc-700 font-mono text-[11px] min-h-[36px]"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDocConfirm(doc)}
+                            className="px-2.5 py-1 rounded bg-rose-600 text-white font-mono text-[11px] font-semibold min-h-[36px]"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Add / Edit Experience / Project Modal */}
       <ExperienceModal
         isOpen={isModalOpen}
         onClose={() => {
@@ -565,6 +893,29 @@ export function ExperienceTimeline({
           lockedBranchId ||
           (activeFilterBranchId !== 'all' ? activeFilterBranchId : null)
         }
+        lockedCategory={sectionMode === 'all' ? undefined : sectionMode}
+      />
+
+      {/* Add / Edit Supporting Document Modal */}
+      <DocumentModal
+        isOpen={isDocModalOpen}
+        onClose={() => {
+          setIsDocModalOpen(false);
+          setEditingDoc(null);
+          setDefaultDocExperienceId(null);
+        }}
+        editingDocument={editingDoc}
+        defaultBranchId={
+          lockedBranchId ||
+          (activeFilterBranchId !== 'all' ? activeFilterBranchId : null)
+        }
+        defaultExperienceId={defaultDocExperienceId}
+      />
+
+      {/* Preview / Download Document Modal */}
+      <DocumentViewerModal
+        document={viewingDoc}
+        onClose={() => setViewingDoc(null)}
       />
     </div>
   );

@@ -5,8 +5,10 @@ import {
   useVault,
   selectOrderedBranches,
   selectExperiences,
+  selectDocuments,
   selectProfileLinks,
 } from '@/store/useVault';
+import { isProjectKind } from '@/lib/experienceMeta';
 import {
   formatExperiencesForAI,
   estimateExportMetrics,
@@ -70,16 +72,31 @@ export function AICopyHub({
     });
   }, [manifest, targetBranch]);
 
+  const scopedDocuments = useMemo(() => {
+    return selectDocuments(manifest, {
+      branchId: targetBranch ? targetBranch.id : null,
+      includeShared: true,
+    });
+  }, [manifest, targetBranch]);
+
+  const rolesCount = useMemo(
+    () => scopedExperiences.filter((e) => !isProjectKind(e.kind)).length,
+    [scopedExperiences]
+  );
+  const projectsCount = scopedExperiences.length - rolesCount;
+
   const exportText = useMemo(() => {
-    if (scopedExperiences.length === 0) return '';
+    if (scopedExperiences.length === 0 && scopedDocuments.length === 0) return '';
     return formatExperiencesForAI(scopedExperiences, branches, {
       format: exportFormat,
       branchName: targetBranch?.name || null,
       includeProfileLinks,
       profileLinks,
+      documents: scopedDocuments,
     });
   }, [
     scopedExperiences,
+    scopedDocuments,
     branches,
     exportFormat,
     targetBranch,
@@ -93,15 +110,15 @@ export function AICopyHub({
   );
 
   const handleCopyAll = async () => {
-    if (scopedExperiences.length === 0) return;
+    if (scopedExperiences.length === 0 && scopedDocuments.length === 0) return;
     try {
       await navigator.clipboard.writeText(exportText);
       setCopied(true);
       showToast({
         type: 'success',
         message: targetBranch
-          ? `Copied ${scopedExperiences.length} entries (${targetBranch.name}) for AI`
-          : `Copied entire career experience (${scopedExperiences.length} entries) for AI`,
+          ? `Copied full ${targetBranch.name} career prompt (${rolesCount} roles, ${projectsCount} projects)`
+          : `Copied entire career prompt (${rolesCount} roles, ${projectsCount} projects)`,
       });
       setTimeout(() => setCopied(false), 2500);
     } catch {
@@ -114,7 +131,7 @@ export function AICopyHub({
     }
   };
 
-  const hasEntries = scopedExperiences.length > 0;
+  const hasEntries = scopedExperiences.length > 0 || scopedDocuments.length > 0;
   const formatLabel =
     exportFormat === 'ai-prompt'
       ? 'AI Prompt'
@@ -144,10 +161,10 @@ export function AICopyHub({
             </div>
             <p className="text-[11px] font-sans text-zinc-500 truncate">
               {hasEntries
-                ? `${scopedExperiences.length} ${
-                    scopedExperiences.length === 1 ? 'entry' : 'entries'
+                ? `${rolesCount} ${rolesCount === 1 ? 'role' : 'roles'} • ${projectsCount} ${
+                    projectsCount === 1 ? 'project' : 'projects'
                   } • ${formatLabel}`
-                : 'Add roles to export'}
+                : 'Add roles or projects to export'}
             </p>
           </div>
         </div>

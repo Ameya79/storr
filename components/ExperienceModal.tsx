@@ -13,8 +13,11 @@ import { useVault, selectOrderedBranches } from '@/store/useVault';
 import {
   EXPERIENCE_KIND_META,
   EXPERIENCE_KINDS_ORDERED,
+  EXPERIENCE_WORK_KINDS,
+  EXPERIENCE_PROJECT_KINDS,
 } from '@/lib/experienceMeta';
 import { normalizeYearMonth } from '@/lib/dates';
+import { normalizeSafeUrl } from '@/lib/files';
 import { showToast } from '@/components/ToastContainer';
 import {
   Briefcase,
@@ -35,6 +38,7 @@ interface ExperienceModalProps {
   onClose: () => void;
   initialExperience?: Experience | null;
   defaultBranchId?: string | null;
+  lockedCategory?: 'work' | 'project';
 }
 
 const MONTHS = [
@@ -72,6 +76,7 @@ export function ExperienceModal({
   onClose,
   initialExperience = null,
   defaultBranchId = null,
+  lockedCategory,
 }: ExperienceModalProps) {
   const { manifest, addExperience, updateExperience } = useVault();
   const branches = useMemo(() => selectOrderedBranches(manifest), [manifest]);
@@ -142,7 +147,7 @@ export function ExperienceModal({
       );
     } else {
       const s = splitYearMonth(null);
-      setKind('full-time');
+      setKind(lockedCategory === 'project' ? 'project' : 'full-time');
       setTitle('');
       setOrganization('');
       setLocation('');
@@ -276,8 +281,9 @@ export function ExperienceModal({
       .map((l) => ({
         id: l.id || crypto.randomUUID(),
         label: l.label.trim() || 'Link',
-        url: l.url.trim(),
-      }));
+        url: normalizeSafeUrl(l.url),
+      }))
+      .filter((l) => Boolean(l.url));
 
     const cleanedSubProjects = subProjects
       .filter((p) => p.name.trim())
@@ -285,7 +291,7 @@ export function ExperienceModal({
         id: p.id || crypto.randomUUID(),
         name: p.name.trim(),
         description: p.description.trim(),
-        url: p.url?.trim() || undefined,
+        url: p.url?.trim() ? normalizeSafeUrl(p.url) || undefined : undefined,
       }));
 
     const trackIds = isShared ? [] : selectedBranchIds;
@@ -365,7 +371,13 @@ export function ExperienceModal({
               <div>
                 <h3 className="text-sm font-bold text-zinc-950 tracking-tight">
                   {initialExperience
-                    ? 'Edit Experience Entry'
+                    ? lockedCategory === 'project'
+                      ? 'Edit Project'
+                      : 'Edit Experience Entry'
+                    : lockedCategory === 'project'
+                    ? 'Add Project'
+                    : lockedCategory === 'work'
+                    ? 'Add Work Experience'
                     : 'Add Career Experience'}
                 </h3>
                 <p className="text-[11px] font-sans text-zinc-500">
@@ -390,7 +402,12 @@ export function ExperienceModal({
                 Experience / Job Type
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {EXPERIENCE_KINDS_ORDERED.map((k) => {
+                {(lockedCategory === 'work'
+                  ? EXPERIENCE_WORK_KINDS
+                  : lockedCategory === 'project'
+                  ? EXPERIENCE_PROJECT_KINDS
+                  : EXPERIENCE_KINDS_ORDERED
+                ).map((k) => {
                   const meta = EXPERIENCE_KIND_META[k];
                   const active = kind === k;
                   return (
@@ -861,7 +878,11 @@ export function ExperienceModal({
                   </>
                 ) : (
                   <span>
-                    {initialExperience ? 'Save Changes' : 'Save Experience'}
+                    {initialExperience
+                      ? 'Save Changes'
+                      : lockedCategory === 'project'
+                      ? 'Save Project'
+                      : 'Save Experience'}
                   </span>
                 )}
               </button>
