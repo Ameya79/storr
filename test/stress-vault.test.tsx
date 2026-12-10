@@ -9,6 +9,7 @@ import {
   selectExperiences,
 } from '@/store/useVault';
 import { isAllowedDocumentFile, normalizeSafeUrl } from '@/lib/files';
+import * as filesLib from '@/lib/files';
 import { formatExperiencesForAI } from '@/lib/experienceExport';
 import {
   hasSemanticManifestDiff,
@@ -573,6 +574,102 @@ describe('Supporting Documents (Offer Letters / LORs), Split Sections & Stress S
         fireEvent.click(screen.getAllByRole('button', { name: /Restore/i })[0]);
       });
       expect(useVault.getState().manifest?.documents?.find((d) => d.id === createdDoc!.id)?.deletedAt).toBeNull();
+    });
+
+    it('supports 1-click Download (with remote GitHub fallback + cache) and 1-click Replace on Offer Letter / LOR cards & role pills', async () => {
+      // Seed remote blob fallback when IndexedDB doesn't hold seedDoc yet
+      const remotePdfBytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52]);
+      vi.spyOn(configLib, 'getConfig').mockReturnValue({
+        owner: 'Ameya79',
+        repo: 'vault-test',
+        token: 'ghp_test',
+      });
+      const getFileSpy = vi.spyOn(github, 'getFile').mockResolvedValue(remotePdfBytes);
+      const downloadBlobSpy = vi.spyOn(filesLib, 'downloadBlob').mockImplementation(() => {});
+
+      render(<ExperiencePage />);
+
+      // Verify both inline attached pill buttons AND standalone Offer Letter card buttons exist with 44px card targets
+      const downloadCardBtn = screen.getByRole('button', {
+        name: 'Download Acme Cloud Offer Letter',
+      });
+      expect(downloadCardBtn.className).toContain('min-h-[44px]');
+      const replaceCardBtn = screen.getByRole('button', {
+        name: 'Replace Acme Cloud Offer Letter',
+      });
+      expect(replaceCardBtn.className).toContain('min-h-[44px]');
+      expect(
+        screen.getByRole('button', { name: 'Download attached Acme Cloud Offer Letter' })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Replace attached Acme Cloud Offer Letter' })
+      ).toBeInTheDocument();
+
+      // 1-Click Download fetches remote bytes and caches locally
+      await act(async () => {
+        fireEvent.click(downloadCardBtn);
+      });
+      expect(getFileSpy).toHaveBeenCalledWith('files/docs/doc-offer-1.pdf');
+      expect(downloadBlobSpy).toHaveBeenCalledTimes(1);
+      expect(await getCachedBlob('files/docs/doc-offer-1.pdf')).toEqual(remotePdfBytes);
+
+      // 1-Click Replace: invalid file rejected cleanly without altering doc
+      const hiddenReplaceInput = screen.getByLabelText(
+        'Replace document file input'
+      ) as HTMLInputElement;
+      const inputClickSpy = vi.spyOn(hiddenReplaceInput, 'click').mockImplementation(() => {});
+
+      fireEvent.click(replaceCardBtn);
+      expect(inputClickSpy).toHaveBeenCalledTimes(1);
+
+      const badExe = new File(['bad'], 'script.exe', { type: 'application/x-msdownload' });
+      await act(async () => {
+        fireEvent.change(hiddenReplaceInput, { target: { files: [badExe] } });
+      });
+      expect(
+        useVault.getState().manifest?.documents?.find((d) => d.id === 'doc-offer-1')?.fileName
+      ).toBe('acme-offer.pdf');
+
+      // 1-Click Replace: valid .png image replaces .pdf, updates path/mime/bytes, deletes old blob, and queues sync
+      fireEvent.click(replaceCardBtn);
+      expect(inputClickSpy).toHaveBeenCalledTimes(2);
+
+      const updatedPng = new File([new Uint8Array([137, 80, 78, 71])], 'Acme_Signed_Offer_v2.png', {
+        type: 'image/png',
+      });
+      await act(async () => {
+        fireEvent.change(hiddenReplaceInput, { target: { files: [updatedPng] } });
+      });
+
+      await waitFor(() => {
+        const replacedDoc = useVault
+          .getState()
+          .manifest?.documents?.find((d) => d.id === 'doc-offer-1');
+        expect(replacedDoc).toBeDefined();
+        expect(replacedDoc?.fileName).toBe('Acme_Signed_Offer_v2.png');
+        expect(replacedDoc?.mime).toBe('image/png');
+        expect(replacedDoc?.filePath).toMatch(/^files\/docs\/.+\.png$/);
+      });
+
+      const replacedDoc = useVault
+        .getState()
+        .manifest?.documents?.find((d) => d.id === 'doc-offer-1');
+      expect(replacedDoc?.filePath).not.toBe('files/docs/doc-offer-1.pdf');
+      expect(replacedDoc?.title).toBe('Acme Cloud Offer Letter');
+      expect(replacedDoc?.experienceId).toBe('exp-work-1');
+
+      const outbox = useVault.getState().outbox;
+      expect(
+        outbox.some((op) => op.type === 'UPLOAD_BLOB' && op.path === replacedDoc?.filePath)
+      ).toBe(true);
+      expect(
+        outbox.some((op) => op.type === 'DELETE_BLOB' && op.path === 'files/docs/doc-offer-1.pdf')
+      ).toBe(true);
+      expect(
+        outbox.some((op) => op.type === 'UPSERT_DOCUMENT' && op.id === 'doc-offer-1')
+      ).toBe(true);
+      expect(await getCachedBlob(replacedDoc!.filePath)).not.toBeNull();
+      expect(await getCachedBlob('files/docs/doc-offer-1.pdf')).toBeNull();
     });
   });
 });

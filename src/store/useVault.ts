@@ -115,6 +115,23 @@ interface VaultState {
     id: string,
     updates: Partial<Omit<VaultDocument, 'id' | 'createdAt'>>
   ) => Promise<void>;
+  replaceDocument: (
+    id: string,
+    replacement: {
+      fileName: string;
+      mime: string;
+      sizeBytes: number;
+      sha256: string;
+      filePath: string;
+      title?: string;
+      kind?: VaultDocument['kind'];
+      issuer?: string;
+      issueDate?: string;
+      notes?: string;
+      experienceId?: string | null;
+      trackIds?: string[];
+    }
+  ) => Promise<VaultDocument>;
   softDeleteDocument: (id: string) => Promise<void>;
   restoreDocument: (id: string) => Promise<void>;
   purgeDocument: (id: string) => Promise<void>;
@@ -1230,6 +1247,76 @@ export const useVault = create<VaultState>((set, get) => ({
     ]);
 
     requestDebouncedSync();
+  },
+
+  replaceDocument: async (id, replacement) => {
+    const current = get().manifest;
+    if (!current) throw new Error('Manifest not loaded');
+    const existing = (current.documents || []).find((d) => d.id === id);
+    if (!existing) throw new Error(`Document with ID "${id}" not found`);
+
+    const now = new Date().toISOString();
+    const oldFilePath = existing.filePath;
+
+    const updatedDoc: VaultDocument = {
+      ...existing,
+      title:
+        replacement.title !== undefined
+          ? replacement.title.trim() || existing.title
+          : existing.title,
+      kind: replacement.kind !== undefined ? replacement.kind : existing.kind,
+      issuer: replacement.issuer !== undefined ? replacement.issuer : existing.issuer,
+      issueDate:
+        replacement.issueDate !== undefined ? replacement.issueDate : existing.issueDate,
+      notes: replacement.notes !== undefined ? replacement.notes : existing.notes,
+      experienceId:
+        replacement.experienceId !== undefined
+          ? replacement.experienceId
+          : existing.experienceId,
+      trackIds: replacement.trackIds !== undefined ? replacement.trackIds : existing.trackIds,
+      fileName: replacement.fileName,
+      mime: replacement.mime,
+      sizeBytes: replacement.sizeBytes,
+      sha256: replacement.sha256,
+      filePath: replacement.filePath,
+      updatedAt: now,
+    };
+
+    const nextManifest: Manifest = {
+      ...current,
+      updatedAt: now,
+      documents: (current.documents || []).map((d) => (d.id === id ? updatedDoc : d)),
+    };
+
+    // Strip any unsynced UPLOAD_BLOB for the superseded path so sync never pushes stale bytes
+    const cleanedOutbox = get().outbox.filter(
+      (op) => !(op.type === 'UPLOAD_BLOB' && op.path === oldFilePath)
+    );
+
+    const ops: OutboxOp[] = [
+      { type: 'UPLOAD_BLOB', path: updatedDoc.filePath, key: updatedDoc.filePath },
+    ];
+    if (oldFilePath && oldFilePath !== updatedDoc.filePath) {
+      ops.push({ type: 'DELETE_BLOB', path: oldFilePath });
+    }
+    ops.push({ type: 'UPSERT_DOCUMENT', document: updatedDoc, id: updatedDoc.id });
+
+    const nextOutbox = [...cleanedOutbox, ...ops];
+
+    // Synchronous Zustand commit first
+    set({ manifest: nextManifest, outbox: nextOutbox });
+
+    await Promise.all([
+      setCachedManifest(nextManifest),
+      setCachedOutbox(nextOutbox),
+    ]);
+
+    if (oldFilePath && oldFilePath !== updatedDoc.filePath) {
+      deleteCachedBlob(oldFilePath).catch(() => {});
+    }
+
+    requestDebouncedSync();
+    return updatedDoc;
   },
 
   softDeleteDocument: async (id) => {

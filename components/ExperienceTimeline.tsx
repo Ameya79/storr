@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   useVault,
   selectOrderedBranches,
@@ -16,7 +16,16 @@ import {
   isProjectKind,
 } from '@/lib/experienceMeta';
 import { formatSingleExperienceMarkdown } from '@/lib/experienceExport';
-import { formatFileSize } from '@/lib/files';
+import {
+  formatFileSize,
+  isAllowedDocumentFile,
+  readFileAsUint8Array,
+  computeSha256,
+  createBlobFromBytes,
+  downloadBlob,
+} from '@/lib/files';
+import { getCachedBlob, setCachedBlob } from '@/lib/cache';
+import { getFile } from '@/lib/github';
 import { AICopyHub } from '@/components/AICopyHub';
 import { ExperienceModal } from '@/components/ExperienceModal';
 import { DocumentModal } from '@/components/DocumentModal';
@@ -38,6 +47,8 @@ import {
   FileText,
   Eye,
   Upload,
+  Download,
+  RefreshCw,
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -60,6 +71,12 @@ export function ExperienceTimeline({
   const restoreExperience = useVault((s) => s.restoreExperience);
   const softDeleteDocument = useVault((s) => s.softDeleteDocument);
   const restoreDocument = useVault((s) => s.restoreDocument);
+  const replaceDocument = useVault((s) => s.replaceDocument);
+
+  const replaceDocInputRef = useRef<HTMLInputElement>(null);
+  const pendingReplaceDocRef = useRef<VaultDocument | null>(null);
+  const [replacingDocId, setReplacingDocId] = useState<string | null>(null);
+  const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
 
   const branchScope: BranchScope =
     sectionMode === 'project'
@@ -245,6 +262,88 @@ export function ExperienceTimeline({
         restoreDocument(doc.id);
       },
     });
+  };
+
+  const handleQuickDownloadDoc = async (doc: VaultDocument) => {
+    if (downloadingDocId) return;
+    setDownloadingDocId(doc.id);
+    try {
+      let bytes = await getCachedBlob(doc.filePath);
+      if (!bytes) {
+        const remoteBytes = await getFile(doc.filePath);
+        if (remoteBytes) {
+          bytes = remoteBytes;
+          await setCachedBlob(doc.filePath, bytes);
+        }
+      }
+      if (!bytes) {
+        showToast({ type: 'error', message: 'Document file is unavailable offline' });
+        return;
+      }
+      const blob = createBlobFromBytes(bytes, doc.mime);
+      downloadBlob(blob, doc.fileName);
+      showToast({ type: 'success', message: `Downloaded ${doc.fileName}` });
+    } catch {
+      showToast({ type: 'error', message: 'Could not download document' });
+    } finally {
+      setDownloadingDocId(null);
+    }
+  };
+
+  const handleTriggerReplaceDoc = (doc: VaultDocument) => {
+    if (replacingDocId) return;
+    pendingReplaceDocRef.current = doc;
+    replaceDocInputRef.current?.click();
+  };
+
+  const handleReplaceDocFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetDoc = pendingReplaceDocRef.current;
+    if (!file || !targetDoc || replacingDocId) {
+      e.target.value = '';
+      return;
+    }
+
+    const validation = isAllowedDocumentFile(file);
+    if (!validation.ok || !validation.ext || !validation.mime) {
+      e.target.value = '';
+      pendingReplaceDocRef.current = null;
+      showToast({
+        type: 'error',
+        message: validation.error || 'Only PDF, DOCX, PNG, JPG, or WebP files are supported.',
+      });
+      return;
+    }
+
+    setReplacingDocId(targetDoc.id);
+    try {
+      const bytes = await readFileAsUint8Array(file);
+      const sha256 = await computeSha256(bytes);
+      const newFilePath = `files/docs/${crypto.randomUUID()}.${validation.ext}`;
+
+      await setCachedBlob(newFilePath, bytes);
+      await replaceDocument(targetDoc.id, {
+        fileName: file.name,
+        mime: validation.mime,
+        sizeBytes: file.size,
+        sha256,
+        filePath: newFilePath,
+      });
+
+      showToast({
+        type: 'success',
+        message: `Replaced "${targetDoc.title}" with ${file.name}`,
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        message: `Failed to replace document: ${(err as Error).message}`,
+      });
+    } finally {
+      e.target.value = '';
+      setReplacingDocId(null);
+      pendingReplaceDocRef.current = null;
+    }
   };
 
   const isSingleItem = visibleExperiences.length === 1;
@@ -690,10 +789,12 @@ export function ExperienceTimeline({
                     <div className="pt-1.5 space-y-1.5">
                       {attachedDocs.map((doc) => {
                         const docMeta = VAULT_DOCUMENT_KIND_META[doc.kind];
+                        const isBusyReplace = replacingDocId === doc.id;
+                        const isBusyDownload = downloadingDocId === doc.id;
                         return (
                           <div
                             key={doc.id}
-                            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200/80"
+                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200/80"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <FileText size={13} className="text-zinc-500 shrink-0" />
@@ -704,14 +805,37 @@ export function ExperienceTimeline({
                                 {doc.title}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => setViewingDoc(doc)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] font-mono text-zinc-800 shrink-0 min-h-[36px]"
-                            >
-                              <Eye size={12} />
-                              <span>View</span>
-                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setViewingDoc(doc)}
+                                aria-label={`View attached ${doc.title}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] font-mono text-zinc-800 min-h-[36px]"
+                              >
+                                <Eye size={12} />
+                                <span>View</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickDownloadDoc(doc)}
+                                disabled={isBusyDownload}
+                                aria-label={`Download attached ${doc.title}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] font-mono text-zinc-800 disabled:opacity-50 min-h-[36px]"
+                              >
+                                <Download size={12} />
+                                <span>{isBusyDownload ? 'Saving…' : 'Download'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleTriggerReplaceDoc(doc)}
+                                disabled={Boolean(replacingDocId)}
+                                aria-label={`Replace attached ${doc.title}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-zinc-200 hover:border-zinc-400 text-[11px] font-mono text-zinc-800 disabled:opacity-50 min-h-[36px]"
+                              >
+                                <RefreshCw size={12} className={clsx(isBusyReplace && 'animate-spin')} />
+                                <span>{isBusyReplace ? 'Updating…' : 'Replace'}</span>
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -824,11 +948,13 @@ export function ExperienceTimeline({
                   ? manifest?.experiences?.find((e) => e.id === doc.experienceId)
                   : null;
                 const isConfirmingDocDelete = confirmDeleteDocId === doc.id;
+                const isBusyReplace = replacingDocId === doc.id;
+                const isBusyDownload = downloadingDocId === doc.id;
 
                 return (
                   <div
                     key={doc.id}
-                    className="p-3.5 rounded-xl bg-white border border-zinc-200 shadow-2xs space-y-2"
+                    className="p-3.5 rounded-xl bg-white border border-zinc-200 shadow-2xs space-y-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-1.5 flex-wrap min-w-0 pt-0.5">
@@ -846,14 +972,6 @@ export function ExperienceTimeline({
                       </div>
 
                       <div className="flex items-center gap-0.5 shrink-0 -mr-1 -mt-1">
-                        <button
-                          type="button"
-                          onClick={() => setViewingDoc(doc)}
-                          aria-label={`View ${doc.title}`}
-                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 flex items-center justify-center transition-colors"
-                        >
-                          <Eye size={14} />
-                        </button>
                         <button
                           type="button"
                           onClick={() => openEditDocModal(doc)}
@@ -890,6 +1008,41 @@ export function ExperienceTimeline({
                       )}
                     </div>
 
+                    {/* Convenient 1-Click View, Download, and Replace Actions */}
+                    <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-zinc-100">
+                      <button
+                        type="button"
+                        onClick={() => setViewingDoc(doc)}
+                        aria-label={`View ${doc.title}`}
+                        className="inline-flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border border-zinc-200 bg-zinc-50/60 hover:bg-zinc-100 hover:border-zinc-300 text-[11px] font-mono font-medium text-zinc-800 transition-colors min-h-[44px]"
+                      >
+                        <Eye size={13} />
+                        <span>View</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleQuickDownloadDoc(doc)}
+                        disabled={isBusyDownload}
+                        aria-label={`Download ${doc.title}`}
+                        className="inline-flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border border-zinc-200 bg-zinc-50/60 hover:bg-zinc-100 hover:border-zinc-300 text-[11px] font-mono font-medium text-zinc-800 disabled:opacity-50 transition-colors min-h-[44px]"
+                      >
+                        <Download size={13} />
+                        <span>{isBusyDownload ? 'Saving…' : 'Download'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerReplaceDoc(doc)}
+                        disabled={Boolean(replacingDocId)}
+                        aria-label={`Replace ${doc.title}`}
+                        className="inline-flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border border-zinc-200 bg-zinc-50/60 hover:bg-zinc-100 hover:border-zinc-300 text-[11px] font-mono font-medium text-zinc-800 disabled:opacity-50 transition-colors min-h-[44px]"
+                      >
+                        <RefreshCw size={13} className={clsx(isBusyReplace && 'animate-spin')} />
+                        <span>{isBusyReplace ? 'Replacing…' : 'Replace'}</span>
+                      </button>
+                    </div>
+
                     {isConfirmingDocDelete && (
                       <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between gap-2 text-xs">
                         <span className="text-rose-900 font-sans truncate">
@@ -920,6 +1073,16 @@ export function ExperienceTimeline({
           )}
         </section>
       )}
+
+      {/* Hidden file picker for 1-click document replacement */}
+      <input
+        ref={replaceDocInputRef}
+        type="file"
+        accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
+        onChange={handleReplaceDocFileSelected}
+        className="hidden"
+        aria-label="Replace document file input"
+      />
 
       {/* Add / Edit Experience / Project Modal */}
       <ExperienceModal

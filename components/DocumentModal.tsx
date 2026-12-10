@@ -49,7 +49,7 @@ export function DocumentModal({
   defaultKind = 'offer-letter',
   onSaved,
 }: DocumentModalProps) {
-  const { manifest, addDocument, updateDocument, addBranch } = useVault();
+  const { manifest, addDocument, updateDocument, replaceDocument, addBranch } = useVault();
   const experienceBranches = useMemo(
     () => selectOrderedBranches(manifest, false, 'experience'),
     [manifest]
@@ -200,7 +200,6 @@ export function DocumentModal({
     setIsSaving(true);
     try {
       if (editingDocument) {
-        let nextFilePatch: Partial<VaultDocument> = {};
         if (selectedFile) {
           const validation = isAllowedDocumentFile(selectedFile);
           if (!validation.ok || !validation.ext || !validation.mime) {
@@ -210,30 +209,34 @@ export function DocumentModal({
           }
           const bytes = await readFileAsUint8Array(selectedFile);
           const sha256 = await computeSha256(bytes);
-          await setCachedBlob(editingDocument.filePath, bytes);
-          nextFilePatch = {
+          const newFilePath = `files/docs/${crypto.randomUUID()}.${validation.ext}`;
+          await setCachedBlob(newFilePath, bytes);
+
+          await replaceDocument(editingDocument.id, {
+            kind,
+            title: cleanTitle,
+            issuer: issuer.trim() || undefined,
+            issueDate: issuedDate.trim() || undefined,
+            notes: note.trim() || undefined,
+            experienceId: cleanExperienceId,
+            trackIds: finalTrackIds,
             fileName: selectedFile.name,
             mime: validation.mime,
             sizeBytes: selectedFile.size,
             sha256,
-          };
-          await useVault.getState().appendOutboxOp({
-            type: 'UPLOAD_BLOB',
-            path: editingDocument.filePath,
-            key: editingDocument.filePath,
+            filePath: newFilePath,
+          });
+        } else {
+          await updateDocument(editingDocument.id, {
+            kind,
+            title: cleanTitle,
+            issuer: issuer.trim() || undefined,
+            issueDate: issuedDate.trim() || undefined,
+            notes: note.trim() || undefined,
+            experienceId: cleanExperienceId,
+            trackIds: finalTrackIds,
           });
         }
-
-        await updateDocument(editingDocument.id, {
-          kind,
-          title: cleanTitle,
-          issuer: issuer.trim() || undefined,
-          issueDate: issuedDate.trim() || undefined,
-          notes: note.trim() || undefined,
-          experienceId: cleanExperienceId,
-          trackIds: finalTrackIds,
-          ...nextFilePatch,
-        });
 
         showToast({ type: 'success', message: 'Supporting document updated' });
         onClose();
