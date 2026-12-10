@@ -3,6 +3,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import {
   useVault,
+  selectOrderedBranches,
   selectDocuments,
   selectTrashDocuments,
   selectExperiences,
@@ -29,6 +30,7 @@ import ProjectsPage from '@/app/projects/page';
 import TrashPage from '@/app/trash/page';
 import { TabBar } from '@/components/TabBar';
 import { DocumentModal } from '@/components/DocumentModal';
+import { ExperienceModal } from '@/components/ExperienceModal';
 import { Branch, Experience, Manifest, VaultDocument } from '@/types';
 
 let mockPathname = '/experience';
@@ -376,17 +378,24 @@ describe('Supporting Documents (Offer Letters / LORs), Split Sections & Stress S
     });
   });
 
-  describe('3. Separated Sections (/experience vs /projects) + Unified AI Prompt & Mobile Navigation', () => {
-    it('ExperiencePage hides standalone projects cleanly yet Copy All exports Work + Projects + Supporting Letters', async () => {
+  describe('3. Separated Sections (/experience vs /projects) + Zero-Default Independent Branches + Unified AI Prompt', () => {
+    it('ExperiencePage starts with 0 enforced branches (even when Resumes has branches), lets user create an Experience branch, and Copy All exports Work + Projects + Letters', async () => {
       render(<ExperiencePage />);
+
+      // Starts with ZERO Experience branches even though Resumes has 'SDE' & 'applied-ai'
+      const filterGroup = screen.getByRole('group', { name: 'Branch experience filter' });
+      expect(filterGroup.textContent).toContain('All Branches');
+      expect(filterGroup.textContent).not.toContain('SDE');
+      expect(filterGroup.textContent).not.toContain('applied-ai');
+      expect(screen.getByRole('button', { name: 'New Branch' })).toBeInTheDocument();
 
       // Visible UI section only shows Work Role & Supporting Offer Letter, NOT standalone Project
       expect(screen.getByText('Backend Software Engineer')).toBeInTheDocument();
       expect(screen.queryByText('Mustel Security Scanner')).not.toBeInTheDocument();
       expect(screen.getAllByText('Acme Cloud Offer Letter').length).toBe(2);
 
-      // Copy All Context button STILL includes BOTH Role and Project + Profile Links + Document
-      const copyBtn = screen.getByRole('button', { name: /Copy SDE/i });
+      // Copy All Context button exports BOTH Work Role and Project + Profile Links + Document
+      const copyBtn = screen.getByRole('button', { name: /Copy All/i });
       await act(async () => {
         fireEvent.click(copyBtn);
       });
@@ -399,14 +408,30 @@ describe('Supporting Documents (Offer Letters / LORs), Split Sections & Stress S
       expect(copiedText).toContain('https://github.com/Ameya79');
     });
 
-    it('ProjectsPage hides work roles cleanly yet Copy All exports full Work + Projects prompt', async () => {
+    it('ProjectsPage starts with 0 enforced branches, keeps Projects branches isolated from Experience, yet Copy All preserves full Work + Projects prompt', async () => {
+      // Create an Experience-scoped branch first — Projects MUST NOT see it!
+      await useVault.getState().addBranch({
+        name: 'internships',
+        color: '#2563EB',
+        scope: 'experience',
+      });
+
+      expect(selectOrderedBranches(useVault.getState().manifest, false, 'experience').map((b) => b.name)).toEqual(['internships']);
+      expect(selectOrderedBranches(useVault.getState().manifest, false, 'projects')).toEqual([]);
+
       render(<ProjectsPage />);
+
+      // Projects still shows NO branches enforced from Resumes ('SDE') OR Experience ('internships')
+      const filterGroup = screen.getByRole('group', { name: 'Branch experience filter' });
+      expect(filterGroup.textContent).not.toContain('SDE');
+      expect(filterGroup.textContent).not.toContain('internships');
+      expect(screen.getByRole('button', { name: 'New Branch' })).toBeInTheDocument();
 
       // Visible UI section only shows Projects, NOT Backend Software Engineer role
       expect(screen.getByText('Mustel Security Scanner')).toBeInTheDocument();
       expect(screen.queryByText('Backend Software Engineer')).not.toBeInTheDocument();
 
-      const copyBtn = screen.getByRole('button', { name: /Copy SDE/i });
+      const copyBtn = screen.getByRole('button', { name: /Copy All/i });
       await act(async () => {
         fireEvent.click(copyBtn);
       });
@@ -423,6 +448,68 @@ describe('Supporting Documents (Offer Letters / LORs), Split Sections & Stress S
       const parsed = JSON.parse(jsonOutput);
       expect(parsed.supportingDocuments).toHaveLength(1);
       expect(parsed.supportingDocuments[0].title).toBe('Acme Cloud Offer Letter');
+    });
+
+    it('allows same branch names independently across Resumes, Experience & Projects, inline creation in modals, and deleting down to 0 branches safely', async () => {
+      // 1. Create identically named 'backend' branch in both Experience and Projects (plus Resumes 'SDE')
+      const expBackend = await useVault.getState().addBranch({ name: 'backend', color: '#2563EB', scope: 'experience' });
+      const projBackend = await useVault.getState().addBranch({ name: 'backend', color: '#059669', scope: 'projects' });
+
+      expect(expBackend.id).not.toBe(projBackend.id);
+      const merged = mergeManifests(useVault.getState().manifest!, structuredClone(useVault.getState().manifest!));
+      // Must NOT collapse identically named branches across different scopes!
+      expect(selectOrderedBranches(merged, false, 'experience').map((b) => b.id)).toEqual([expBackend.id]);
+      expect(selectOrderedBranches(merged, false, 'projects').map((b) => b.id)).toEqual([projBackend.id]);
+      expect(selectOrderedBranches(merged, false, 'resumes').map((b) => b.name)).toEqual(['SDE', 'applied-ai']);
+
+      // 2. Deleting even the ONLY branch in Experience/Projects succeeds cleanly and leaves items unbranched ([])
+      const taggedRole = await useVault.getState().addExperience({
+        trackIds: [expBackend.id],
+        kind: 'internship',
+        title: 'API Intern',
+        organization: 'CloudCo',
+        startDate: '2026-01',
+        endDate: null,
+        isCurrent: true,
+        summary: 'Built APIs',
+        skills: [],
+        links: [],
+        subProjects: [],
+      });
+      const delRes = await useVault.getState().deleteBranch(expBackend.id);
+      expect(delRes.success).toBe(true);
+      expect(selectOrderedBranches(useVault.getState().manifest, false, 'experience')).toHaveLength(0);
+      const survivingRole = useVault.getState().manifest?.experiences?.find((e) => e.id === taggedRole.id);
+      expect(survivingRole?.trackIds).toEqual([]); // Reverts cleanly to All Branches (unbranched), NOT forced to 'SDE'!
+
+      // 3. Inline branch creation inside ExperienceModal (Projects mode)
+      const onClose = vi.fn();
+      render(<ExperienceModal isOpen={true} onClose={onClose} lockedCategory="project" />);
+
+      fireEvent.click(screen.getByRole('button', { name: /New Branch/i }));
+      fireEvent.change(screen.getByLabelText(/New branch name/i), {
+        target: { value: 'ai agents' },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /^Create$/i }));
+      });
+
+      const createdProjBranch = selectOrderedBranches(useVault.getState().manifest, false, 'projects').find(
+        (b) => b.name === 'ai-agents'
+      );
+      expect(createdProjBranch).toBeDefined();
+
+      fireEvent.change(screen.getByLabelText(/Project Title/i), {
+        target: { value: 'Autonomous Eval Runner' },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Save Project/i }));
+      });
+
+      const savedProject = useVault
+        .getState()
+        .manifest?.experiences?.find((e) => e.title === 'Autonomous Eval Runner');
+      expect(savedProject?.trackIds).toEqual([createdProjBranch!.id]);
     });
 
     it('TabBar renders crisp 4-route Mobile Bottom Dock and Desktop Navigation routes without emojis', () => {

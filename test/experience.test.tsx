@@ -440,7 +440,14 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
     it('ExperienceTimeline switches branch and type filters, supports inline delete confirmation, and opens modal', async () => {
       render(<ExperienceTimeline />);
 
-      // Default active branch is branch-sde (SDE) -> shows Backend Software Engineer & Mustel, hides ML intern
+      // Default view starts cleanly on All Branches (all 3 items visible)
+      expect(screen.getByText('Backend Software Engineer')).toBeInTheDocument();
+      expect(screen.getByText('Mustel Security Scanner')).toBeInTheDocument();
+      expect(screen.getByText('Applied ML Research Intern')).toBeInTheDocument();
+
+      // Switch to SDE filter -> excludes applied-ai item
+      const sdeFilterBtn = screen.getByRole('button', { name: 'SDE' });
+      fireEvent.click(sdeFilterBtn);
       expect(screen.getByText('Backend Software Engineer')).toBeInTheDocument();
       expect(screen.getByText('Mustel Security Scanner')).toBeInTheDocument();
       expect(screen.queryByText('Applied ML Research Intern')).not.toBeInTheDocument();

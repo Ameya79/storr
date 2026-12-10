@@ -2,8 +2,8 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Branch, BRANCH_PALETTE } from '@/types';
-import { useVault } from '@/store/useVault';
+import { Branch, BranchScope, BRANCH_PALETTE } from '@/types';
+import { useVault, selectExperiences, selectDocuments } from '@/store/useVault';
 import { showToast } from '@/components/ToastContainer';
 import { GitBranchIcon } from '@/components/SvgIcons';
 import { X, AlertTriangle, Plus, Trash2, Check } from 'lucide-react';
@@ -15,9 +15,15 @@ interface CreateBranchModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated?: (branch: Branch) => void;
+  scope?: BranchScope;
 }
 
-export function CreateBranchModal({ isOpen, onClose, onCreated }: CreateBranchModalProps) {
+export function CreateBranchModal({
+  isOpen,
+  onClose,
+  onCreated,
+  scope = 'resumes',
+}: CreateBranchModalProps) {
   const { addBranch, setActiveBranchId } = useVault();
   const [name, setName] = useState('');
   const [color, setColor] = useState<string>(BRANCH_PALETTE[1]); // Default Blue
@@ -34,8 +40,11 @@ export function CreateBranchModal({ isOpen, onClose, onCreated }: CreateBranchMo
         name: cleanName,
         emoji: '',
         color,
+        scope,
       });
-      setActiveBranchId(newBranch.id);
+      if (scope === 'resumes') {
+        setActiveBranchId(newBranch.id);
+      }
       showToast({ type: 'success', message: `Branch "${newBranch.name}" created` });
       setName('');
       onClose();
@@ -48,6 +57,20 @@ export function CreateBranchModal({ isOpen, onClose, onCreated }: CreateBranchMo
   };
 
   if (!isOpen) return null;
+
+  const scopeSubtitle =
+    scope === 'experience'
+      ? 'Organize work roles & offer letters independently'
+      : scope === 'projects'
+      ? 'Organize projects & open source independently'
+      : 'Organize resumes by career focus';
+
+  const scopePlaceholder =
+    scope === 'experience'
+      ? 'e.g. internships, backend-roles, teaching'
+      : scope === 'projects'
+      ? 'e.g. ai-agents, systems, open-source'
+      : 'e.g. product-lead, fintech, design';
 
   return (
     <AnimatePresence>
@@ -80,7 +103,7 @@ export function CreateBranchModal({ isOpen, onClose, onCreated }: CreateBranchMo
               </div>
               <div>
                 <h3 className="text-sm font-bold text-zinc-900 tracking-tight">Create New Branch</h3>
-                <p className="text-xs text-zinc-400 font-mono">Organize resumes by career focus</p>
+                <p className="text-xs text-zinc-400 font-mono">{scopeSubtitle}</p>
               </div>
             </div>
             <button
@@ -95,14 +118,18 @@ export function CreateBranchModal({ isOpen, onClose, onCreated }: CreateBranchMo
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Branch Name */}
             <div>
-              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+              <label
+                htmlFor="create-branch-name"
+                className="block text-xs font-semibold text-zinc-700 mb-1"
+              >
                 Branch Name
               </label>
               <input
+                id="create-branch-name"
                 type="text"
                 required
                 autoFocus
-                placeholder="e.g. product-lead, fintech, design"
+                placeholder={scopePlaceholder}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 bg-zinc-50/50 text-sm font-mono text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-900 focus:bg-white transition-all min-h-[44px]"
@@ -176,10 +203,22 @@ export function DeleteBranchModal({
 
   if (!isOpen || !branch) return null;
 
+  const targetScope: BranchScope = branch.scope || 'resumes';
+  const isResumeBranch = targetScope === 'resumes';
+
   const resumesOnBranch =
-    manifest?.versions.filter((v) => !v.deletedAt && v.trackId === branch.id) || [];
-  const activeBranches = manifest?.tracks.filter((t) => !t.archived && !t.deletedAt) || [];
-  const isOnlyBranch = activeBranches.length <= 1;
+    isResumeBranch
+      ? manifest?.versions.filter((v) => !v.deletedAt && v.trackId === branch.id) || []
+      : [];
+  const entriesOnBranchCount = !isResumeBranch
+    ? selectExperiences(manifest, { branchId: branch.id, includeShared: false }).length +
+      selectDocuments(manifest, { branchId: branch.id, includeShared: false }).length
+    : 0;
+  const activeBranchesInScope =
+    manifest?.tracks.filter(
+      (t) => !t.archived && !t.deletedAt && (t.scope || 'resumes') === targetScope
+    ) || [];
+  const isOnlyBranch = isResumeBranch && activeBranchesInScope.length <= 1;
 
   const handleDelete = async () => {
     setIsDeleting(true);
@@ -232,7 +271,13 @@ export function DeleteBranchModal({
                 Delete Branch &quot;{branch.name}&quot;?
               </h3>
               <p className="text-xs text-zinc-500 mt-0.5">
-                This branch contains {resumesOnBranch.length} {resumesOnBranch.length === 1 ? 'resume version' : 'resume versions'}.
+                {isResumeBranch
+                  ? `This branch contains ${resumesOnBranch.length} ${
+                      resumesOnBranch.length === 1 ? 'resume version' : 'resume versions'
+                    }.`
+                  : `Currently tagged on ${entriesOnBranchCount} ${
+                      entriesOnBranchCount === 1 ? 'entry' : 'entries'
+                    }. Deleting keeps all entries safely under All Branches.`}
               </p>
             </div>
             <button
@@ -250,7 +295,7 @@ export function DeleteBranchModal({
             </div>
           ) : (
             <>
-              {resumesOnBranch.length > 0 && (
+              {isResumeBranch && resumesOnBranch.length > 0 && (
                 <div className="space-y-2 py-1">
                   <p className="text-xs font-semibold text-zinc-700">What should happen to its resumes?</p>
                   <label className="flex items-start gap-2.5 p-3 rounded-xl border border-zinc-200 cursor-pointer hover:bg-zinc-50 transition-colors">

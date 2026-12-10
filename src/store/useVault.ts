@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   Manifest,
   Branch,
+  BranchScope,
   Version,
   Application,
   Experience,
@@ -42,8 +43,8 @@ interface VaultState {
   setActiveBranchId: (id: string) => void;
 
   // Branch actions (alias Track)
-  addBranch: (branch: { name: string; emoji?: string; color: string }) => Promise<Branch>;
-  addTrack: (track: { name: string; emoji?: string; color: string }) => Promise<Branch>;
+  addBranch: (branch: { name: string; emoji?: string; color: string; scope?: BranchScope }) => Promise<Branch>;
+  addTrack: (track: { name: string; emoji?: string; color: string; scope?: BranchScope }) => Promise<Branch>;
   updateBranch: (id: string, updates: Partial<Pick<Branch, 'name' | 'emoji' | 'color' | 'archived'>>) => Promise<void>;
   updateTrack: (id: string, updates: Partial<Pick<Branch, 'name' | 'emoji' | 'color' | 'archived'>>) => Promise<void>;
   reorderBranches: (orderedIds: string[]) => Promise<void>;
@@ -212,7 +213,7 @@ export const useVault = create<VaultState>((set, get) => ({
           (d) => !purgedDocSet.has(d.id)
         );
       }
-      const initialBranch = initialManifest.tracks[0]?.id || null;
+      const initialBranch = initialManifest.tracks.find((t) => (t.scope || 'resumes') === 'resumes' && !t.deletedAt && !t.archived)?.id || null;
 
       set({
         manifest: initialManifest,
@@ -254,7 +255,7 @@ export const useVault = create<VaultState>((set, get) => ({
     set({ outbox: nextOutbox });
   },
 
-  addBranch: async ({ name, emoji, color }) => {
+  addBranch: async ({ name, emoji, color, scope }) => {
     const current = get().manifest || createDefaultManifest();
     const now = new Date().toISOString();
     const newBranch: Branch = {
@@ -262,6 +263,7 @@ export const useVault = create<VaultState>((set, get) => ({
       name: name.trim(),
       emoji: (emoji || '').trim(),
       color: color.trim(),
+      scope: scope || 'resumes',
       order: current.tracks.length,
       archived: false,
       createdAt: now,
@@ -372,19 +374,29 @@ export const useVault = create<VaultState>((set, get) => ({
     const current = get().manifest;
     if (!current) return { success: false, error: 'Vault manifest not loaded' };
 
-    // Cannot delete if 1 or fewer active branches exist
-    const activeBranches = current.tracks.filter((t) => !t.archived && !t.deletedAt);
-    if (activeBranches.length <= 1) {
-      return { success: false, error: 'Cannot delete the only remaining branch.' };
-    }
-
     const branchToDelete = current.tracks.find((t) => t.id === id && !t.deletedAt);
     if (!branchToDelete) {
       return { success: false, error: 'Branch does not exist.' };
     }
 
-    const remainingActiveBranches = current.tracks.filter((t) => t.id !== id && !t.archived && !t.deletedAt);
-    const fallbackBranch = remainingActiveBranches.find((b) => b.name === 'main') || remainingActiveBranches[0];
+    const targetScope: BranchScope = branchToDelete.scope || 'resumes';
+    const remainingInScope = current.tracks.filter(
+      (t) =>
+        t.id !== id &&
+        !t.archived &&
+        !t.deletedAt &&
+        (t.scope || 'resumes') === targetScope
+    );
+
+    // Resumes require at least one active branch for upload & HEAD tracking; Experience & Projects may start or return to 0 branches
+    if (targetScope === 'resumes' && remainingInScope.length === 0) {
+      return { success: false, error: 'Cannot delete the only remaining branch.' };
+    }
+
+    const fallbackBranch =
+      targetScope === 'resumes'
+        ? remainingInScope.find((b) => b.name === 'main') || remainingInScope[0]
+        : null;
     const fallbackBranchId = fallbackBranch ? fallbackBranch.id : '';
 
     const now = new Date().toISOString();
@@ -393,23 +405,25 @@ export const useVault = create<VaultState>((set, get) => ({
     let nextVersions = current.versions;
     const additionalOps: OutboxOp[] = [];
 
-    if (deleteResumes) {
-      nextVersions = current.versions.map((v) => {
-        if (v.trackId === id && !v.deletedAt) {
-          additionalOps.push({ type: 'SOFT_DELETE_VERSION', versionId: v.id, deletedAt: now });
-          return { ...v, deletedAt: now, updatedAt: now };
-        }
-        return v;
-      });
-    } else {
-      nextVersions = current.versions.map((v) => {
-        if (v.trackId === id) {
-          const updated = { ...v, trackId: fallbackBranchId, updatedAt: now };
-          additionalOps.push({ type: 'UPSERT_VERSION', version: updated, id: v.id });
-          return updated;
-        }
-        return v;
-      });
+    if (targetScope === 'resumes') {
+      if (deleteResumes) {
+        nextVersions = current.versions.map((v) => {
+          if (v.trackId === id && !v.deletedAt) {
+            additionalOps.push({ type: 'SOFT_DELETE_VERSION', versionId: v.id, deletedAt: now });
+            return { ...v, deletedAt: now, updatedAt: now };
+          }
+          return v;
+        });
+      } else {
+        nextVersions = current.versions.map((v) => {
+          if (v.trackId === id) {
+            const updated = { ...v, trackId: fallbackBranchId, updatedAt: now };
+            additionalOps.push({ type: 'UPSERT_VERSION', version: updated, id: v.id });
+            return updated;
+          }
+          return v;
+        });
+      }
     }
 
     // Mark branch with deletedAt tombstone so sync preserves deletion across devices
@@ -479,7 +493,9 @@ export const useVault = create<VaultState>((set, get) => ({
 
     const nextOutbox = [...get().outbox, ...additionalOps];
     const nextActiveId =
-      get().activeBranchId === id ? fallbackBranchId : get().activeBranchId;
+      targetScope === 'resumes' && get().activeBranchId === id
+        ? fallbackBranchId || null
+        : get().activeBranchId;
 
     // Synchronous state commit first
     set({
@@ -1355,16 +1371,30 @@ export const useVault = create<VaultState>((set, get) => ({
 }));
 
 // Selectors
-export function selectOrderedTracks(manifest: Manifest | null, includeArchived = false): Branch[] {
+export function selectOrderedTracks(
+  manifest: Manifest | null,
+  includeArchived = false,
+  scope: BranchScope | 'all' = 'resumes'
+): Branch[] {
   if (!manifest) return [];
-  const tracks = includeArchived
-    ? manifest.tracks.filter((t) => !t.deletedAt)
-    : manifest.tracks.filter((t) => !t.archived && !t.deletedAt);
+  const tracks = manifest.tracks.filter((t) => {
+    if (t.deletedAt) return false;
+    if (!includeArchived && t.archived) return false;
+    if (scope !== 'all' && (t.scope || 'resumes') !== scope) return false;
+    return true;
+  });
   return tracks.sort((a, b) => a.order - b.order);
 }
 
 export const selectBranches = selectOrderedTracks;
 export const selectOrderedBranches = selectOrderedTracks;
+
+export function selectAllBranches(
+  manifest: Manifest | null,
+  includeArchived = false
+): Branch[] {
+  return selectOrderedTracks(manifest, includeArchived, 'all');
+}
 
 export function selectVersionsByTrack(manifest: Manifest | null, branchId: string): Version[] {
   if (!manifest) return [];

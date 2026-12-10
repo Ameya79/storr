@@ -34,7 +34,6 @@ import {
 } from 'lucide-react';
 import { DeleteBranchModal } from '@/components/BranchModal';
 import { ReplaceResumeModal } from '@/components/ReplaceResumeModal';
-import { ExperienceTimeline } from '@/components/ExperienceTimeline';
 
 export default function BranchDetailPage() {
   const params = useParams();
@@ -255,14 +254,6 @@ export default function BranchDetailPage() {
           </div>
         </div>
       )}
-
-      {/* Branch-Scoped Experience Vault & AI Copy Hub */}
-      <section
-        aria-label="Branch Experience & AI Export"
-        className="pt-6 border-t border-zinc-200"
-      >
-        <ExperienceTimeline lockedBranchId={branch.id} />
-      </section>
 
       {/* Options Bottom Sheet */}
       <AnimatedBottomSheet

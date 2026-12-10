@@ -52,6 +52,7 @@ export function hasSemanticManifestDiff(localOrMerged: Manifest, remote: Manifes
     if (
       t.name !== rt.name ||
       t.color !== rt.color ||
+      (t.scope || 'resumes') !== (rt.scope || 'resumes') ||
       t.order !== rt.order ||
       t.archived !== rt.archived ||
       (t.deletedAt || null) !== (rt.deletedAt || null)
@@ -253,7 +254,7 @@ export function mergeManifests(
     if (!track || !track.id || !track.name) return;
     if (allPurgedTrackIds.has(track.id)) return;
 
-    const normName = track.name.trim().toLowerCase();
+    const normName = `${track.scope || 'resumes'}::${track.name.trim().toLowerCase()}`;
     const existingId = trackMap.has(track.id) ? track.id : nameToId.get(normName);
 
     if (!existingId) {

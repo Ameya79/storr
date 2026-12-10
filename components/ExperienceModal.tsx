@@ -4,12 +4,18 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Branch,
+  BranchScope,
+  BRANCH_PALETTE,
   Experience,
   ExperienceKind,
   ExperienceLink,
   SubProject,
 } from '@/types';
-import { useVault, selectOrderedBranches } from '@/store/useVault';
+import {
+  useVault,
+  selectOrderedBranches,
+  selectAllBranches,
+} from '@/store/useVault';
 import {
   EXPERIENCE_KIND_META,
   EXPERIENCE_KINDS_ORDERED,
@@ -78,8 +84,41 @@ export function ExperienceModal({
   defaultBranchId = null,
   lockedCategory,
 }: ExperienceModalProps) {
-  const { manifest, addExperience, updateExperience } = useVault();
-  const branches = useMemo(() => selectOrderedBranches(manifest), [manifest]);
+  const { manifest, addExperience, updateExperience, addBranch } = useVault();
+  const effectiveCategory: 'work' | 'project' =
+    lockedCategory ||
+    (initialExperience &&
+    (initialExperience.kind === 'project' || initialExperience.kind === 'open-source')
+      ? 'project'
+      : 'work');
+  const branchScope: BranchScope =
+    effectiveCategory === 'project' ? 'projects' : 'experience';
+
+  const scopedBranches = useMemo(
+    () => selectOrderedBranches(manifest, false, branchScope),
+    [manifest, branchScope]
+  );
+  const allBranches = useMemo(() => selectAllBranches(manifest, false), [manifest]);
+  // Only expose the independent branches for this scope (starts empty) plus any explicit legacy branch attached to an edited/default entry
+  const branches = useMemo(() => {
+    const map = new Map<string, Branch>(scopedBranches.map((b) => [b.id, b]));
+    const extraIds = new Set<string>([
+      ...(initialExperience?.trackIds || []),
+      ...(defaultBranchId && defaultBranchId !== 'all' ? [defaultBranchId] : []),
+    ]);
+    for (const id of extraIds) {
+      if (!map.has(id)) {
+        const legacy = allBranches.find((b) => b.id === id);
+        if (legacy) map.set(id, legacy);
+      }
+    }
+    return Array.from(map.values());
+  }, [scopedBranches, allBranches, initialExperience, defaultBranchId]);
+
+  const [isCreatingInlineBranch, setIsCreatingInlineBranch] = useState(false);
+  const [newBranchName, setNewBranchName] = useState('');
+  const [newBranchColor, setNewBranchColor] = useState<string>(BRANCH_PALETTE[1]);
+  const [isAddingBranch, setIsAddingBranch] = useState(false);
 
   const currentYear = new Date().getFullYear();
   const years = useMemo(() => {
@@ -190,6 +229,31 @@ export function ExperienceModal({
   const handleSelectShared = () => {
     setIsShared(true);
     setSelectedBranchIds([]);
+  };
+
+  const handleCreateInlineBranch = async () => {
+    const cleanName = newBranchName.trim().toLowerCase().replace(/\s+/g, '-');
+    if (!cleanName || isAddingBranch) return;
+    setIsAddingBranch(true);
+    try {
+      const created = await addBranch({
+        name: cleanName,
+        emoji: '',
+        color: newBranchColor,
+        scope: branchScope,
+      });
+      setIsShared(false);
+      setSelectedBranchIds((prev) =>
+        prev.includes(created.id) ? prev : [...prev, created.id]
+      );
+      setNewBranchName('');
+      setIsCreatingInlineBranch(false);
+      showToast({ type: 'success', message: `Branch "${created.name}" created` });
+    } catch {
+      showToast({ type: 'error', message: 'Failed to create branch' });
+    } finally {
+      setIsAddingBranch(false);
+    }
   };
 
   const handleAddSkill = () => {
@@ -485,7 +549,9 @@ export function ExperienceModal({
                 </label>
                 <span className="text-[11px] font-sans text-zinc-400">
                   {isShared
-                    ? 'Appears in every branch'
+                    ? branches.length === 0
+                      ? 'Unbranched (optional)'
+                      : 'Appears in All Branches'
                     : `Tagged to ${selectedBranchIds.length} branch${
                         selectedBranchIds.length === 1 ? '' : 'es'
                       }`}
@@ -530,7 +596,67 @@ export function ExperienceModal({
                     </button>
                   );
                 })}
+
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingInlineBranch((v) => !v)}
+                  className="px-3 py-2 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-zinc-800 text-xs font-mono transition-all min-h-[44px] inline-flex items-center gap-1"
+                >
+                  <Plus size={12} />
+                  <span>New Branch</span>
+                </button>
               </div>
+
+              {isCreatingInlineBranch && (
+                <div className="mt-2 p-3 rounded-xl border border-zinc-200 bg-zinc-50/80 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label="New branch name"
+                      placeholder={
+                        branchScope === 'projects'
+                          ? 'e.g. ai-agents, open-source'
+                          : 'e.g. internships, backend-roles'
+                      }
+                      value={newBranchName}
+                      onChange={(e) => setNewBranchName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleCreateInlineBranch();
+                        }
+                      }}
+                      className="flex-1 px-3 py-2 rounded-lg bg-white border border-zinc-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[40px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateInlineBranch}
+                      disabled={!newBranchName.trim() || isAddingBranch}
+                      className="px-3.5 py-2 rounded-lg bg-zinc-950 text-white text-xs font-mono font-semibold hover:bg-zinc-800 disabled:opacity-40 min-h-[40px] shrink-0"
+                    >
+                      {isAddingBranch ? 'Adding…' : 'Create'}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono text-zinc-500">Color:</span>
+                    {BRANCH_PALETTE.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setNewBranchColor(c)}
+                        style={{ backgroundColor: c }}
+                        aria-label={`Pick color ${c}`}
+                        className={clsx(
+                          'w-5 h-5 rounded-full transition-transform',
+                          newBranchColor === c
+                            ? 'scale-125 ring-2 ring-zinc-950 ring-offset-1'
+                            : 'hover:scale-110'
+                        )}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Dates & Location Timeline */}

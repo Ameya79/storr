@@ -4,9 +4,15 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   useVault,
   selectOrderedBranches,
+  selectAllBranches,
   selectExperiences,
 } from '@/store/useVault';
-import { VaultDocument, VaultDocumentKind } from '@/types';
+import {
+  Branch,
+  BRANCH_PALETTE,
+  VaultDocument,
+  VaultDocumentKind,
+} from '@/types';
 import { AnimatedBottomSheet } from '@/components/AnimatedBottomSheet';
 import {
   DOCUMENT_KINDS_ORDERED,
@@ -21,7 +27,7 @@ import {
 } from '@/lib/files';
 import { setCachedBlob } from '@/lib/cache';
 import { showToast } from '@/components/ToastContainer';
-import { Upload, FileText, Globe, AlertCircle } from 'lucide-react';
+import { Upload, FileText, Globe, AlertCircle, Plus } from 'lucide-react';
 import clsx from 'clsx';
 
 interface DocumentModalProps {
@@ -43,8 +49,31 @@ export function DocumentModal({
   defaultKind = 'offer-letter',
   onSaved,
 }: DocumentModalProps) {
-  const { manifest, addDocument, updateDocument } = useVault();
-  const branches = useMemo(() => selectOrderedBranches(manifest), [manifest]);
+  const { manifest, addDocument, updateDocument, addBranch } = useVault();
+  const experienceBranches = useMemo(
+    () => selectOrderedBranches(manifest, false, 'experience'),
+    [manifest]
+  );
+  const allBranches = useMemo(() => selectAllBranches(manifest, false), [manifest]);
+  const branches = useMemo(() => {
+    const map = new Map<string, Branch>(experienceBranches.map((b) => [b.id, b]));
+    const extraIds = new Set<string>([
+      ...(editingDocument?.trackIds || []),
+      ...(defaultBranchId && defaultBranchId !== 'all' ? [defaultBranchId] : []),
+    ]);
+    for (const id of extraIds) {
+      if (!map.has(id)) {
+        const legacy = allBranches.find((b) => b.id === id);
+        if (legacy) map.set(id, legacy);
+      }
+    }
+    return Array.from(map.values());
+  }, [experienceBranches, allBranches, editingDocument, defaultBranchId]);
+
+  const [isCreatingBranch, setIsCreatingBranch] = useState(false);
+  const [newBranchName, setNewBranchName] = useState('');
+  const [newBranchColor, setNewBranchColor] = useState<string>(BRANCH_PALETTE[1]);
+  const [isAddingBranch, setIsAddingBranch] = useState(false);
   const allExperiences = useMemo(
     () => selectExperiences(manifest, { includeShared: true }),
     [manifest]
@@ -123,6 +152,31 @@ export function DocumentModal({
     setSelectedTrackIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
+  };
+
+  const handleCreateBranchInline = async () => {
+    const cleanName = newBranchName.trim().toLowerCase().replace(/\s+/g, '-');
+    if (!cleanName || isAddingBranch) return;
+    setIsAddingBranch(true);
+    try {
+      const created = await addBranch({
+        name: cleanName,
+        emoji: '',
+        color: newBranchColor,
+        scope: 'experience',
+      });
+      setIsSharedAcrossAll(false);
+      setSelectedTrackIds((prev) =>
+        prev.includes(created.id) ? prev : [...prev, created.id]
+      );
+      setNewBranchName('');
+      setIsCreatingBranch(false);
+      showToast({ type: 'success', message: `Branch "${created.name}" created` });
+    } catch {
+      showToast({ type: 'error', message: 'Failed to create branch' });
+    } finally {
+      setIsAddingBranch(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -405,7 +459,7 @@ export function DocumentModal({
         {/* Career Branches */}
         <div>
           <label className="block text-[11px] font-mono font-semibold text-zinc-600 uppercase tracking-wider mb-1.5">
-            Career Branches
+            Experience Branches (Optional)
           </label>
           <div className="flex flex-wrap gap-1.5">
             <button
@@ -422,7 +476,7 @@ export function DocumentModal({
               )}
             >
               <Globe size={12} />
-              <span>Shared (All Branches)</span>
+              <span>All Branches (Shared)</span>
             </button>
 
             {branches.map((branch) => {
@@ -447,7 +501,57 @@ export function DocumentModal({
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => setIsCreatingBranch((v) => !v)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-zinc-800 text-xs font-mono transition-all min-h-[44px]"
+            >
+              <Plus size={12} />
+              <span>New Branch</span>
+            </button>
           </div>
+
+          {isCreatingBranch && (
+            <div className="mt-2 p-3 rounded-xl border border-zinc-200 bg-zinc-50/80 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  aria-label="New document branch name"
+                  placeholder="e.g. internships, backend-roles"
+                  value={newBranchName}
+                  onChange={(e) => setNewBranchName(e.target.value)}
+                  className="flex-1 px-3 py-2 rounded-lg bg-white border border-zinc-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[40px]"
+                />
+                <button
+                  type="button"
+                  onClick={handleCreateBranchInline}
+                  disabled={!newBranchName.trim() || isAddingBranch}
+                  className="px-3.5 py-2 rounded-lg bg-zinc-950 text-white text-xs font-mono font-semibold hover:bg-zinc-800 disabled:opacity-40 min-h-[40px] shrink-0"
+                >
+                  {isAddingBranch ? 'Adding…' : 'Create'}
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono text-zinc-500">Color:</span>
+                {BRANCH_PALETTE.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setNewBranchColor(c)}
+                    style={{ backgroundColor: c }}
+                    aria-label={`Select color ${c}`}
+                    className={clsx(
+                      'w-5 h-5 rounded-full transition-transform',
+                      newBranchColor === c
+                        ? 'scale-125 ring-2 ring-zinc-950 ring-offset-1'
+                        : 'hover:scale-110'
+                    )}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Note */}

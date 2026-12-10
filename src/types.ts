@@ -1,8 +1,11 @@
 export type ISODate = string; // "2026-11-06"
 export type ISOTime = string; // "2026-11-06T00:00:00.000Z"
 
+export type BranchScope = 'resumes' | 'experience' | 'projects';
+
 /**
- * Branch represents a resume versioning track (e.g. "main", "product-lead", "fintech").
+ * Branch represents a versioning or categorical track
+ * (scoped independently across Resumes, Experience, or Projects).
  * Maintained with full backward compatibility to existing Track manifests.
  */
 export interface Branch {
@@ -10,6 +13,7 @@ export interface Branch {
   name: string;
   emoji?: string;
   color: string;
+  scope?: BranchScope;
   order: number;
   archived: boolean;
   createdAt: ISOTime;

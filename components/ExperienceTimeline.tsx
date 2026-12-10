@@ -4,10 +4,11 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   useVault,
   selectOrderedBranches,
+  selectAllBranches,
   selectExperiences,
   selectDocuments,
 } from '@/store/useVault';
-import { Branch, Experience, VaultDocument } from '@/types';
+import { Branch, BranchScope, Experience, VaultDocument } from '@/types';
 import { formatExperienceRange } from '@/lib/dates';
 import {
   EXPERIENCE_KIND_META,
@@ -20,6 +21,7 @@ import { AICopyHub } from '@/components/AICopyHub';
 import { ExperienceModal } from '@/components/ExperienceModal';
 import { DocumentModal } from '@/components/DocumentModal';
 import { DocumentViewerModal } from '@/components/DocumentViewerModal';
+import { CreateBranchModal, DeleteBranchModal } from '@/components/BranchModal';
 import { showToast } from '@/components/ToastContainer';
 import {
   Plus,
@@ -55,24 +57,39 @@ export function ExperienceTimeline({
 }: ExperienceTimelineProps) {
   const {
     manifest,
-    activeBranchId,
-    setActiveBranchId,
     softDeleteExperience,
     restoreExperience,
     softDeleteDocument,
     restoreDocument,
   } = useVault();
 
-  const branches = useMemo(() => selectOrderedBranches(manifest), [manifest]);
+  const branchScope: BranchScope =
+    sectionMode === 'project'
+      ? 'projects'
+      : sectionMode === 'work'
+      ? 'experience'
+      : 'resumes';
+
+  // Section-isolated branches: Experience & Projects each start with 0 branches unless explicitly created
+  const branches = useMemo(() => {
+    if (sectionMode === 'all') {
+      return selectAllBranches(manifest, false);
+    }
+    return selectOrderedBranches(manifest, false, branchScope);
+  }, [manifest, sectionMode, branchScope]);
+
+  const allBranches = useMemo(() => selectAllBranches(manifest, true), [manifest]);
   const branchMap = useMemo(
-    () => new Map<string, Branch>(branches.map((b) => [b.id, b])),
-    [branches]
+    () => new Map<string, Branch>(allBranches.map((b) => [b.id, b])),
+    [allBranches]
   );
 
   const [branchFilter, setBranchFilter] = useState<string | 'all'>(() => {
     if (lockedBranchId) return lockedBranchId;
-    return activeBranchId || 'all';
+    return 'all';
   });
+  const [isCreateBranchOpen, setIsCreateBranchOpen] = useState(false);
+  const [branchToDelete, setBranchToDelete] = useState<Branch | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'work' | 'project'>(
     sectionMode
   );
@@ -167,10 +184,10 @@ export function ExperienceTimeline({
 
   const handleSelectBranchFilter = (id: string | 'all') => {
     setBranchFilter(id);
-    if (id !== 'all') {
-      setActiveBranchId(id);
-    }
   };
+
+  const selectedSectionBranch =
+    branchFilter !== 'all' ? branches.find((b) => b.id === branchFilter) || null : null;
 
   const openAddModal = () => {
     setEditingExperience(null);
@@ -347,6 +364,30 @@ export function ExperienceTimeline({
                 </button>
               );
             })}
+
+            {sectionMode !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setIsCreateBranchOpen(true)}
+                aria-label="New Branch"
+                className="px-3 py-1.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-zinc-800 text-xs font-mono transition-all inline-flex items-center gap-1 shrink-0 min-h-[44px]"
+              >
+                <Plus size={12} />
+                <span>Branch</span>
+              </button>
+            )}
+
+            {sectionMode !== 'all' && selectedSectionBranch && (
+              <button
+                type="button"
+                onClick={() => setBranchToDelete(selectedSectionBranch)}
+                aria-label={`Delete branch ${selectedSectionBranch.name}`}
+                title={`Delete branch "${selectedSectionBranch.name}"`}
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-zinc-200 bg-white text-zinc-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors"
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
           </div>
         ) : (
           <div className="text-xs font-mono text-zinc-500 truncate">
@@ -376,6 +417,7 @@ export function ExperienceTimeline({
       <AICopyHub
         selectedBranchId={activeFilterBranchId}
         lockToBranch={Boolean(lockedBranchId)}
+        activeSection={sectionMode}
       />
 
       {/* Chronological Timeline Ledger */}
@@ -916,6 +958,22 @@ export function ExperienceTimeline({
       <DocumentViewerModal
         document={viewingDoc}
         onClose={() => setViewingDoc(null)}
+      />
+
+      {/* Scoped Create Branch Modal */}
+      <CreateBranchModal
+        isOpen={isCreateBranchOpen}
+        onClose={() => setIsCreateBranchOpen(false)}
+        scope={branchScope}
+        onCreated={(newBranch) => setBranchFilter(newBranch.id)}
+      />
+
+      {/* Delete Scoped Branch Modal */}
+      <DeleteBranchModal
+        isOpen={Boolean(branchToDelete)}
+        branch={branchToDelete}
+        onClose={() => setBranchToDelete(null)}
+        onDeleted={() => setBranchFilter('all')}
       />
     </div>
   );

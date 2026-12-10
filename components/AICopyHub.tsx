@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import {
   useVault,
-  selectOrderedBranches,
+  selectAllBranches,
   selectExperiences,
   selectDocuments,
   selectProfileLinks,
@@ -34,14 +34,17 @@ interface AICopyHubProps {
   selectedBranchId: string | 'all';
   /** Disable scope switcher when locked inside /branch/[id] */
   lockToBranch?: boolean;
+  /** Section currently displayed ('work' | 'project' | 'all') so filtering a section branch preserves independent entries from the other section */
+  activeSection?: 'work' | 'project' | 'all';
 }
 
 export function AICopyHub({
   selectedBranchId,
   lockToBranch = false,
+  activeSection = 'all',
 }: AICopyHubProps) {
   const { manifest } = useVault();
-  const branches = useMemo(() => selectOrderedBranches(manifest), [manifest]);
+  const branches = useMemo(() => selectAllBranches(manifest, true), [manifest]);
   const profileLinks = selectProfileLinks(manifest);
 
   const [showOptions, setShowOptions] = useState(false);
@@ -66,11 +69,25 @@ export function AICopyHub({
   }, [branches, effectiveScope, selectedBranchId]);
 
   const scopedExperiences = useMemo(() => {
-    return selectExperiences(manifest, {
-      branchId: targetBranch ? targetBranch.id : null,
+    if (!targetBranch) {
+      return selectExperiences(manifest, {
+        branchId: null,
+        includeShared: true,
+      });
+    }
+    const allExps = selectExperiences(manifest, {
+      branchId: null,
       includeShared: true,
     });
-  }, [manifest, targetBranch]);
+    return allExps.filter((exp) => {
+      const expIsProj = isProjectKind(exp.kind);
+      // Do not enforce same branches across Projects and Experience: keep the complementary section intact
+      if (activeSection === 'work' && expIsProj) return true;
+      if (activeSection === 'project' && !expIsProj) return true;
+      const isShared = !exp.trackIds || exp.trackIds.length === 0;
+      return isShared || exp.trackIds.includes(targetBranch.id);
+    });
+  }, [manifest, targetBranch, activeSection]);
 
   const scopedDocuments = useMemo(() => {
     return selectDocuments(manifest, {
