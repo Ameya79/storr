@@ -43,7 +43,8 @@ export function HeroVersionCard({
   onView,
 }: HeroVersionCardProps) {
   const router = useRouter();
-  const { manifest, softDeleteVersion } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const softDeleteVersion = useVault((s) => s.softDeleteVersion);
   const [isReplaceOpen, setIsReplaceOpen] = useState(false);
   const commitCount = totalCommits ?? totalBranchVersions ?? 0;
   const applications = version ? selectApplicationsByVersion(manifest, version.id) : [];

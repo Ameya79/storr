@@ -26,7 +26,10 @@ import { Search, Plus, ArrowRight, X } from 'lucide-react';
 import clsx from 'clsx';
 
 export default function HomePage() {
-  const { manifest, isHydrated, activeBranchId, setActiveBranchId } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const isHydrated = useVault((s) => s.isHydrated);
+  const activeBranchId = useVault((s) => s.activeBranchId);
+  const setActiveBranchId = useVault((s) => s.setActiveBranchId);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'tree' | 'focus'>('tree');
   const [isCreateBranchOpen, setIsCreateBranchOpen] = useState(false);

@@ -43,7 +43,7 @@ export function AICopyHub({
   lockToBranch = false,
   activeSection = 'all',
 }: AICopyHubProps) {
-  const { manifest } = useVault();
+  const manifest = useVault((s) => s.manifest);
   const branches = useMemo(() => selectAllBranches(manifest, true), [manifest]);
   const profileLinks = selectProfileLinks(manifest);
 

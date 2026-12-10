@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
 import { useVault } from '@/store/useVault';
 import { getConfig, restoreConfigFromIndexedDB, DEFAULT_CONFIG } from '@/lib/config';
 import { setupSyncTriggers } from '@/lib/sync';
@@ -21,7 +20,8 @@ type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated';
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { syncStatus, hydrate, isHydrated } = useVault();
+  const syncStatus = useVault((s) => s.syncStatus);
+  const hydrate = useVault((s) => s.hydrate);
 
   const isSetupRoute = pathname === '/setup';
 
@@ -65,14 +65,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Check synchronous config first
+      // Fast synchronous check if already authenticated
       let config = getConfig();
+      if (!active) return;
 
-      // If not in localStorage/default, check if it can be restored from IndexedDB
-      if (!config) {
-        config = await restoreConfigFromIndexedDB();
+      if (config) {
+        setAuthStatus((prev) => (prev === 'authenticated' ? prev : 'authenticated'));
+        return;
       }
 
+      // Fall back to IndexedDB config recovery only when sync storage was evicted
+      config = await restoreConfigFromIndexedDB();
       if (!active) return;
 
       if (config) {
@@ -165,17 +168,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             !isSetupRoute ? 'max-w-4xl mx-auto' : 'max-w-5xl mx-auto'
           )}
         >
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={pathname}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.16, ease: 'easeOut' }}
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+          <div key={pathname}>{children}</div>
         </div>
       </main>
 

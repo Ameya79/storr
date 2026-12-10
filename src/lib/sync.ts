@@ -562,6 +562,7 @@ export function purgeExpiredTrash(manifest: Manifest): {
 let isSyncInProgress = false;
 let hasQueuedSync = false;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastCompletedSyncMs = 0;
 
 export async function sync(options: { silent?: boolean } = {}): Promise<void> {
   const config = getConfig();
@@ -576,7 +577,11 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
   }
 
   isSyncInProgress = true;
-  useVault.getState().setSyncStatus('syncing');
+  const initialOutbox = useVault.getState().outbox;
+  // Show 'syncing' immediately for user actions or dirty outbox; keep idle passive checks calm unless changes exist
+  if (!options.silent || initialOutbox.length > 0) {
+    useVault.getState().setSyncStatus('syncing');
+  }
 
   try {
     let localManifest = useVault.getState().manifest;
@@ -625,6 +630,9 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
     } else {
       currentRemoteSha = remoteRes.sha;
       if (remoteRes.sha !== localSha || currentOutbox.length > 0) {
+        if (options.silent && initialOutbox.length === 0) {
+          useVault.getState().setSyncStatus('syncing');
+        }
         mergedManifest = mergeManifests(
           localManifest,
           remoteRes.manifest,
@@ -638,27 +646,53 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
       }
     }
 
-    // 3. Step 2: Push blobs first (UPLOAD_BLOB ops)
+    // Fast no-op check: when SHA matches remote and nothing changed locally, skip merge, uploads, and IDB manifest rewrites
+    if (
+      remoteRes &&
+      localSha &&
+      remoteRes.sha === localSha &&
+      currentOutbox.length === 0 &&
+      purgeResult.purgedOps.length === 0
+    ) {
+      const nowIso = new Date().toISOString();
+      lastCompletedSyncMs = Date.now();
+      await setLastSyncAt(nowIso);
+      useVault.setState({
+        lastSyncAt: nowIso,
+        syncStatus: 'synced',
+      });
+      return;
+    }
+
+    // 3. Step 2: Push unique blob uploads sequentially (preserving single-branch Git commit ordering)
     const completedUploadOps = new Set<OutboxOp>();
-    for (const op of currentOutbox) {
-      if (op.type === 'UPLOAD_BLOB') {
-        const bytes = await getCachedBlob(op.key);
-        if (bytes) {
-          try {
-            await putFile(op.path, bytes, { message: `Upload ${op.path}` });
-            completedUploadOps.add(op);
-          } catch (err) {
-            // If already exists remotely, consider done
-            if (err instanceof ConflictError) {
-              completedUploadOps.add(op);
-            } else {
-              throw err;
-            }
-          }
-        } else {
-          // No local blob found, skip
+    const uploadedPathsThisRun = new Set<string>();
+    const uploadOps = currentOutbox.filter(
+      (op): op is Extract<OutboxOp, { type: 'UPLOAD_BLOB' }> => op.type === 'UPLOAD_BLOB'
+    );
+    for (const op of uploadOps) {
+      if (uploadedPathsThisRun.has(op.path)) {
+        completedUploadOps.add(op);
+        continue;
+      }
+      const bytes = await getCachedBlob(op.key);
+      if (bytes) {
+        try {
+          await putFile(op.path, bytes, { message: `Upload ${op.path}` });
+          uploadedPathsThisRun.add(op.path);
           completedUploadOps.add(op);
+        } catch (err) {
+          // If already exists remotely, consider done
+          if (err instanceof ConflictError) {
+            uploadedPathsThisRun.add(op.path);
+            completedUploadOps.add(op);
+          } else {
+            throw err;
+          }
         }
+      } else {
+        // No local blob found, skip
+        completedUploadOps.add(op);
       }
     }
 
@@ -713,16 +747,38 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
       }
     }
 
-    // 5. Step 4: Process DELETE_BLOB ops after manifest push succeeds
+    // 5. Step 4: Pre-fetch DELETE_BLOB metadata in parallel (read-only), then commit deletions sequentially
     const completedDeleteOps = new Set<OutboxOp>();
-    for (const op of currentOutbox) {
-      if (op.type === 'DELETE_BLOB') {
+    const deleteOps = currentOutbox.filter(
+      (op): op is Extract<OutboxOp, { type: 'DELETE_BLOB' }> => op.type === 'DELETE_BLOB'
+    );
+    if (deleteOps.length > 0) {
+      const uniqueDeletePaths = Array.from(new Set(deleteOps.map((op) => op.path)));
+      const metadataEntries = await Promise.all(
+        uniqueDeletePaths.map(async (path) => {
+          try {
+            const meta = await getFileMetadata(path);
+            return [path, meta] as const;
+          } catch {
+            return [path, null] as const;
+          }
+        })
+      );
+      const metadataByPath = new Map(metadataEntries);
+      const deletedPathsThisRun = new Set<string>();
+
+      for (const op of deleteOps) {
+        if (deletedPathsThisRun.has(op.path)) {
+          completedDeleteOps.add(op);
+          continue;
+        }
         try {
-          const meta = await getFileMetadata(op.path);
+          const meta = metadataByPath.get(op.path);
           if (meta) {
             await deleteFile(op.path, meta.sha, `Delete ${op.path}`);
           }
           await deleteCachedBlob(op.path);
+          deletedPathsThisRun.add(op.path);
           completedDeleteOps.add(op);
         } catch {
           // Continue with best effort on delete
@@ -771,6 +827,7 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
 
     await setCachedOutbox(remainingOps);
 
+    lastCompletedSyncMs = Date.now();
     useVault.setState({
       manifest: mergedManifest,
       manifestSha: newSha,
@@ -809,15 +866,15 @@ export async function sync(options: { silent?: boolean } = {}): Promise<void> {
     isSyncInProgress = false;
     if (hasQueuedSync) {
       hasQueuedSync = false;
-      // 400ms settle delay to let GitHub Git backend replicas reach consistency
+      // Short settle delay to let GitHub Git backend replicas reach consistency
       setTimeout(() => {
         sync(options);
-      }, 400);
+      }, 150);
     }
   }
 }
 
-export function debouncedSync(delayMs = 800) {
+export function debouncedSync(delayMs = 300) {
   if (debounceTimer) {
     clearTimeout(debounceTimer);
   }
@@ -826,17 +883,19 @@ export function debouncedSync(delayMs = 800) {
   }, delayMs);
 }
 
+const PASSIVE_SYNC_COOLDOWN_MS = 12_000;
+
 /**
  * Initializes listeners for automatic synchronization:
  * - App boot (silent)
- * - Debounced mutation trigger from useVault (interactive)
+ * - Fast 300ms debounced mutation trigger from useVault (interactive)
  * - Window online event (silent)
- * - Tab visibility change (silent)
+ * - Tab visibility change with 12s idle cooldown (silent)
  * - 60s background interval while tab is visible (silent)
  */
 export function setupSyncTriggers(): () => void {
   // Register with store
-  registerSyncTrigger(() => debouncedSync(800));
+  registerSyncTrigger(() => debouncedSync(300));
 
   const handleOnline = () => {
     sync({ silent: true });
@@ -844,6 +903,10 @@ export function setupSyncTriggers(): () => void {
 
   const handleVisibilityChange = () => {
     if (document.visibilityState === 'visible') {
+      const hasPending = useVault.getState().outbox.length > 0;
+      if (!hasPending && Date.now() - lastCompletedSyncMs < PASSIVE_SYNC_COOLDOWN_MS) {
+        return;
+      }
       sync({ silent: true });
     }
   };

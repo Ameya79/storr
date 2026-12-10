@@ -55,13 +55,11 @@ export function ExperienceTimeline({
   searchQuery = '',
   sectionMode = 'all',
 }: ExperienceTimelineProps) {
-  const {
-    manifest,
-    softDeleteExperience,
-    restoreExperience,
-    softDeleteDocument,
-    restoreDocument,
-  } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const softDeleteExperience = useVault((s) => s.softDeleteExperience);
+  const restoreExperience = useVault((s) => s.restoreExperience);
+  const softDeleteDocument = useVault((s) => s.softDeleteDocument);
+  const restoreDocument = useVault((s) => s.restoreDocument);
 
   const branchScope: BranchScope =
     sectionMode === 'project'

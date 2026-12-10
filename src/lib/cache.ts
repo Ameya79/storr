@@ -102,11 +102,18 @@ export async function clearCachedConfig(): Promise<void> {
   await del(KEY_CONFIG_VAULT);
 }
 
+let inMemoryBlobMeta: BlobMetaMap | null = null;
+const lastLruTouchMap = new Map<string, number>();
+const LRU_TOUCH_INTERVAL_MS = 60_000;
+
 async function getBlobMetaMap(): Promise<BlobMetaMap> {
-  return (await get<BlobMetaMap>(KEY_BLOB_META)) || {};
+  if (inMemoryBlobMeta) return inMemoryBlobMeta;
+  inMemoryBlobMeta = (await get<BlobMetaMap>(KEY_BLOB_META)) || {};
+  return inMemoryBlobMeta;
 }
 
 async function setBlobMetaMap(meta: BlobMetaMap): Promise<void> {
+  inMemoryBlobMeta = meta;
   await set(KEY_BLOB_META, meta);
 }
 
@@ -115,15 +122,19 @@ export async function getCachedBlob(path: string): Promise<Uint8Array | null> {
   const data = await get<Uint8Array>(blobKey);
   if (!data) return null;
 
-  // Update LRU lastAccessedAt timestamp
-  try {
-    const meta = await getBlobMetaMap();
-    if (meta[path]) {
-      meta[path].lastAccessedAt = Date.now();
-      await setBlobMetaMap(meta);
-    }
-  } catch {
-    // Non-critical LRU update failure
+  // Update LRU timestamp lazily in background (at most once per minute) without blocking caller
+  const now = Date.now();
+  const lastTouch = lastLruTouchMap.get(path) || 0;
+  if (now - lastTouch >= LRU_TOUCH_INTERVAL_MS) {
+    lastLruTouchMap.set(path, now);
+    getBlobMetaMap()
+      .then((meta) => {
+        if (meta[path]) {
+          meta[path].lastAccessedAt = now;
+          return setBlobMetaMap(meta);
+        }
+      })
+      .catch(() => {});
   }
 
   return data;
@@ -176,6 +187,8 @@ export async function deleteCachedBlob(path: string): Promise<void> {
 }
 
 export async function clearAllCache(): Promise<void> {
+  inMemoryBlobMeta = null;
+  lastLruTouchMap.clear();
   const allKeys = await keys();
   for (const k of allKeys) {
     if (typeof k === 'string' && (k.startsWith('rv:') || k.startsWith(PREFIX_BLOB))) {

@@ -545,6 +545,86 @@ describe('sync.ts unit tests', () => {
       expect(putFileSpy).not.toHaveBeenCalled();
       expect(useVault.getState().syncStatus).toBe('synced');
     });
+
+    it('preserves manifest object reference and skips IDB rewrite on SHA-matched no-op sync', async () => {
+      vi.spyOn(config, 'getConfig').mockReturnValue({
+        owner: 'user',
+        repo: 'repo',
+        token: 'token',
+      });
+
+      const stableManifest = createDefaultManifest();
+      useVault.setState({
+        manifest: stableManifest,
+        manifestSha: 'sha-matched-123',
+        outbox: [],
+      });
+
+      vi.spyOn(github, 'getManifest').mockResolvedValueOnce({
+        manifest: createDefaultManifest(),
+        sha: 'sha-matched-123',
+      });
+      const setManifestSpy = vi.spyOn(cache, 'setCachedManifest').mockResolvedValue(undefined);
+      const setLastSyncSpy = vi.spyOn(cache, 'setLastSyncAt').mockResolvedValue(undefined);
+      const putFileSpy = vi.spyOn(github, 'putFile');
+
+      await sync({ silent: true });
+
+      expect(putFileSpy).not.toHaveBeenCalled();
+      expect(setManifestSpy).not.toHaveBeenCalled();
+      expect(setLastSyncSpy).toHaveBeenCalledTimes(1);
+      // Preserves exact object reference so subscriber UI components avoid needless re-renders
+      expect(useVault.getState().manifest).toBe(stableManifest);
+      expect(useVault.getState().syncStatus).toBe('synced');
+    });
+
+    it('deduplicates repeated UPLOAD_BLOB and DELETE_BLOB paths and pre-fetches delete metadata', async () => {
+      vi.spyOn(config, 'getConfig').mockReturnValue({
+        owner: 'user',
+        repo: 'repo',
+        token: 'token',
+      });
+
+      const ops: OutboxOp[] = [
+        { type: 'UPLOAD_BLOB', path: 'files/dup.pdf', key: 'files/dup.pdf' },
+        { type: 'UPLOAD_BLOB', path: 'files/dup.pdf', key: 'files/dup.pdf' },
+        { type: 'DELETE_BLOB', path: 'files/old1.pdf' },
+        { type: 'DELETE_BLOB', path: 'files/old2.pdf' },
+        { type: 'DELETE_BLOB', path: 'files/old1.pdf' },
+      ];
+      useVault.setState({
+        manifest: createDefaultManifest(),
+        manifestSha: 'sha-base',
+        outbox: ops,
+      });
+
+      vi.spyOn(github, 'getManifest').mockResolvedValueOnce({
+        manifest: createDefaultManifest(),
+        sha: 'sha-base',
+      });
+      vi.spyOn(cache, 'getCachedBlob').mockResolvedValue(new Uint8Array([1, 2, 3]));
+      vi.spyOn(cache, 'deleteCachedBlob').mockResolvedValue(undefined);
+      vi.spyOn(cache, 'setCachedManifest').mockResolvedValue(undefined);
+      vi.spyOn(cache, 'setCachedManifestSha').mockResolvedValue(undefined);
+      vi.spyOn(cache, 'setCachedOutbox').mockResolvedValue(undefined);
+      vi.spyOn(cache, 'setLastSyncAt').mockResolvedValue(undefined);
+
+      const putFileSpy = vi.spyOn(github, 'putFile').mockResolvedValue('sha-new');
+      const metaSpy = vi.spyOn(github, 'getFileMetadata').mockImplementation(async (path) => ({
+        sha: `sha-${path}`,
+        size: 123,
+      }));
+      const deleteSpy = vi.spyOn(github, 'deleteFile').mockResolvedValue(undefined);
+
+      await sync();
+
+      // 1 unique blob upload + 1 manifest push = 2 putFile calls (not 3!)
+      expect(putFileSpy).toHaveBeenCalledTimes(2);
+      // 2 unique delete metadata lookups + 2 unique deletes (not 3!)
+      expect(metaSpy).toHaveBeenCalledTimes(2);
+      expect(deleteSpy).toHaveBeenCalledTimes(2);
+      expect(useVault.getState().outbox).toHaveLength(0);
+    });
   });
 });
 

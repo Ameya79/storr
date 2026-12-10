@@ -3,7 +3,6 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { motion } from 'framer-motion';
 import {
   GitBranchIcon,
   PaperResumeIcon,
@@ -117,10 +116,9 @@ export function TabBar() {
                   {item.label}
                 </span>
                 {isActive && (
-                  <motion.div
-                    layoutId="tab-indicator"
-                    className="absolute bottom-1 w-4 h-0.5 rounded-full bg-zinc-950"
-                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 w-4 h-0.5 rounded-full bg-zinc-950 transition-opacity duration-100"
                   />
                 )}
               </Link>

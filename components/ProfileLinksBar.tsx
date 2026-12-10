@@ -19,7 +19,8 @@ import {
 } from 'lucide-react';
 
 export function ProfileLinksBar({ compact = false }: { compact?: boolean }) {
-  const { manifest, updateProfileLinks } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const updateProfileLinks = useVault((s) => s.updateProfileLinks);
   const links = selectProfileLinks(manifest);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);

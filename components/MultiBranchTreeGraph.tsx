@@ -33,7 +33,10 @@ export function MultiBranchTreeGraph({
   className = '',
 }: MultiBranchTreeGraphProps) {
   const router = useRouter();
-  const { manifest, activeBranchId, setActiveBranchId, softDeleteVersion } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const activeBranchId = useVault((s) => s.activeBranchId);
+  const setActiveBranchId = useVault((s) => s.setActiveBranchId);
+  const softDeleteVersion = useVault((s) => s.softDeleteVersion);
 
   const [isCreateBranchOpen, setIsCreateBranchOpen] = useState(false);
   const [branchToDelete, setBranchToDelete] = useState<Branch | null>(null);

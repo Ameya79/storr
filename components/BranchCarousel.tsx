@@ -15,7 +15,9 @@ export function BranchCarousel({
   onOpenCreateBranch,
   className = '',
 }: BranchCarouselProps) {
-  const { manifest, activeBranchId, setActiveBranchId } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const activeBranchId = useVault((s) => s.activeBranchId);
+  const setActiveBranchId = useVault((s) => s.setActiveBranchId);
   const branches = selectOrderedBranches(manifest);
 
   if (branches.length === 0) return null;

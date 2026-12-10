@@ -186,10 +186,9 @@ export const useVault = create<VaultState>((set, get) => ({
 
   hydrate: async () => {
     try {
-      // Ensure credentials survived any localStorage eviction
-      await restoreConfigFromIndexedDB();
-
-      const [manifest, manifestSha, outbox, lastSyncAt] = await Promise.all([
+      // Run config recovery and offline cache hydration concurrently
+      const [, manifest, manifestSha, outbox, lastSyncAt] = await Promise.all([
+        restoreConfigFromIndexedDB(),
         getCachedManifest(),
         getCachedManifestSha(),
         getCachedOutbox(),

@@ -57,7 +57,10 @@ const STATUS_CONFIG: Record<
 };
 
 export function ApplicationsPipeline() {
-  const { manifest, addApplication, updateApplication, deleteApplication } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const addApplication = useVault((s) => s.addApplication);
+  const updateApplication = useVault((s) => s.updateApplication);
+  const deleteApplication = useVault((s) => s.deleteApplication);
   const allApplications = useMemo(() => selectAllApplications(manifest), [manifest]);
 
   const versions = useMemo(() => {
