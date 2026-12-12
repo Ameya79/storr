@@ -93,6 +93,7 @@ export function AICopyHub({
     return selectDocuments(manifest, {
       branchId: targetBranch ? targetBranch.id : null,
       includeShared: true,
+      category: 'career',
     });
   }, [manifest, targetBranch]);
 

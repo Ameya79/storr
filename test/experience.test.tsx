@@ -356,7 +356,12 @@ describe('Branch-Wise Career Experience Vault & AI Copy Hub', () => {
       });
 
       expect(aiPrompt).toContain('<career_experience>');
-      expect(aiPrompt).toContain('tailored specifically for a "SDE" role');
+      expect(aiPrompt).toContain(
+        'Here is my experience and projects context (focusing on "SDE")'
+      );
+      expect(aiPrompt).not.toMatch(
+        /tailored specifically for|draft a.*resume|make a resume/i
+      );
       expect(aiPrompt).toContain('Career Experience Context (Branch: SDE)');
       expect(aiPrompt).toContain('## Career Profile Links');
       expect(aiPrompt).toContain('LinkedIn: https://linkedin.com/in/ameya-dev');

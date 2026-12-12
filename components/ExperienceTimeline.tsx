@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import {
   useVault,
   selectOrderedBranches,
@@ -16,21 +17,20 @@ import {
   isProjectKind,
 } from '@/lib/experienceMeta';
 import { formatSingleExperienceMarkdown } from '@/lib/experienceExport';
+import { formatFileSize } from '@/lib/files';
 import {
-  formatFileSize,
-  isAllowedDocumentFile,
-  readFileAsUint8Array,
-  computeSha256,
-  createBlobFromBytes,
-  downloadBlob,
-} from '@/lib/files';
-import { getCachedBlob, setCachedBlob } from '@/lib/cache';
-import { getFile } from '@/lib/github';
+  downloadVaultDocument,
+  replaceVaultDocumentFile,
+} from '@/lib/documentActions';
 import { AICopyHub } from '@/components/AICopyHub';
 import { ExperienceModal } from '@/components/ExperienceModal';
 import { DocumentModal } from '@/components/DocumentModal';
-import { DocumentViewerModal } from '@/components/DocumentViewerModal';
 import { CreateBranchModal, DeleteBranchModal } from '@/components/BranchModal';
+
+const DocumentViewerModal = dynamic(
+  () => import('@/components/DocumentViewerModal').then((m) => m.DocumentViewerModal),
+  { ssr: false }
+);
 import { showToast } from '@/components/ToastContainer';
 import {
   Plus,
@@ -150,6 +150,7 @@ export function ExperienceTimeline({
     return selectDocuments(manifest, {
       branchId: activeFilterBranchId === 'all' ? null : activeFilterBranchId,
       includeShared: true,
+      category: 'career',
     });
   }, [manifest, activeFilterBranchId]);
 
@@ -268,23 +269,15 @@ export function ExperienceTimeline({
     if (downloadingDocId) return;
     setDownloadingDocId(doc.id);
     try {
-      let bytes = await getCachedBlob(doc.filePath);
-      if (!bytes) {
-        const remoteBytes = await getFile(doc.filePath);
-        if (remoteBytes) {
-          bytes = remoteBytes;
-          await setCachedBlob(doc.filePath, bytes);
-        }
+      const result = await downloadVaultDocument(doc);
+      if (result.ok) {
+        showToast({ type: 'success', message: `Downloaded ${doc.fileName}` });
+      } else {
+        showToast({
+          type: 'error',
+          message: result.error || 'Could not download document',
+        });
       }
-      if (!bytes) {
-        showToast({ type: 'error', message: 'Document file is unavailable offline' });
-        return;
-      }
-      const blob = createBlobFromBytes(bytes, doc.mime);
-      downloadBlob(blob, doc.fileName);
-      showToast({ type: 'success', message: `Downloaded ${doc.fileName}` });
-    } catch {
-      showToast({ type: 'error', message: 'Could not download document' });
     } finally {
       setDownloadingDocId(null);
     }
@@ -296,7 +289,9 @@ export function ExperienceTimeline({
     replaceDocInputRef.current?.click();
   };
 
-  const handleReplaceDocFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleReplaceDocFileSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     const targetDoc = pendingReplaceDocRef.current;
     if (!file || !targetDoc || replacingDocId) {
@@ -304,41 +299,20 @@ export function ExperienceTimeline({
       return;
     }
 
-    const validation = isAllowedDocumentFile(file);
-    if (!validation.ok || !validation.ext || !validation.mime) {
-      e.target.value = '';
-      pendingReplaceDocRef.current = null;
-      showToast({
-        type: 'error',
-        message: validation.error || 'Only PDF, DOCX, PNG, JPG, or WebP files are supported.',
-      });
-      return;
-    }
-
     setReplacingDocId(targetDoc.id);
     try {
-      const bytes = await readFileAsUint8Array(file);
-      const sha256 = await computeSha256(bytes);
-      const newFilePath = `files/docs/${crypto.randomUUID()}.${validation.ext}`;
-
-      await setCachedBlob(newFilePath, bytes);
-      await replaceDocument(targetDoc.id, {
-        fileName: file.name,
-        mime: validation.mime,
-        sizeBytes: file.size,
-        sha256,
-        filePath: newFilePath,
-      });
-
-      showToast({
-        type: 'success',
-        message: `Replaced "${targetDoc.title}" with ${file.name}`,
-      });
-    } catch (err) {
-      showToast({
-        type: 'error',
-        message: `Failed to replace document: ${(err as Error).message}`,
-      });
+      const result = await replaceVaultDocumentFile(targetDoc, file, replaceDocument);
+      if (result.ok) {
+        showToast({
+          type: 'success',
+          message: `Replaced "${targetDoc.title}" with ${file.name}`,
+        });
+      } else {
+        showToast({
+          type: 'error',
+          message: result.error || 'Failed to replace document',
+        });
+      }
     } finally {
       e.target.value = '';
       setReplacingDocId(null);
@@ -1107,6 +1081,7 @@ export function ExperienceTimeline({
           setEditingDoc(null);
           setDefaultDocExperienceId(null);
         }}
+        lockedSection="career"
         editingDocument={editingDoc}
         defaultBranchId={
           lockedBranchId ||
@@ -1116,10 +1091,12 @@ export function ExperienceTimeline({
       />
 
       {/* Preview / Download Document Modal */}
-      <DocumentViewerModal
-        document={viewingDoc}
-        onClose={() => setViewingDoc(null)}
-      />
+      {viewingDoc && (
+        <DocumentViewerModal
+          document={viewingDoc}
+          onClose={() => setViewingDoc(null)}
+        />
+      )}
 
       {/* Scoped Create Branch Modal */}
       <CreateBranchModal

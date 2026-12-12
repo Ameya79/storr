@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useVault } from '@/store/useVault';
 import { getConfig, restoreConfigFromIndexedDB, DEFAULT_CONFIG } from '@/lib/config';
@@ -16,6 +16,9 @@ import Link from 'next/link';
 import clsx from 'clsx';
 
 type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated';
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -45,15 +48,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return 'checking';
   });
 
-  // Hydrate vault and service worker
-  useEffect(() => {
+  // Commit synchronous localStorage snapshot before first paint on cold mobile loads
+  useIsomorphicLayoutEffect(() => {
     hydrate();
-
-    // Register Service Worker for PWA installability & offline support
-    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    }
   }, [hydrate]);
+
+  // Defer service worker registration so it never competes with Frame-1 paint
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+
+    const timer = window.setTimeout(() => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }, 1500);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   // Authenticate and guard routes without flashing internal UI
   useEffect(() => {

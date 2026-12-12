@@ -16,7 +16,9 @@ import {
 import { AnimatedBottomSheet } from '@/components/AnimatedBottomSheet';
 import {
   DOCUMENT_KINDS_ORDERED,
+  LEGAL_DOCUMENT_KINDS_ORDERED,
   VAULT_DOCUMENT_KIND_META,
+  isLegalDocumentKind,
   isProjectKind,
 } from '@/lib/experienceMeta';
 import {
@@ -37,6 +39,8 @@ interface DocumentModalProps {
   defaultBranchId?: string | null;
   defaultExperienceId?: string | null;
   defaultKind?: VaultDocumentKind;
+  /** Lock modal to career docs (Offer Letter/LOR) or confidential Legal/Govt records */
+  lockedSection?: 'career' | 'legal';
   onSaved?: (doc: VaultDocument) => void;
 }
 
@@ -46,17 +50,31 @@ export function DocumentModal({
   editingDocument = null,
   defaultBranchId = null,
   defaultExperienceId = null,
-  defaultKind = 'offer-letter',
+  defaultKind,
+  lockedSection,
   onSaved,
 }: DocumentModalProps) {
-  const { manifest, addDocument, updateDocument, replaceDocument, addBranch } = useVault();
-  const experienceBranches = useMemo(
-    () => selectOrderedBranches(manifest, false, 'experience'),
-    [manifest]
+  const manifest = useVault((s) => s.manifest);
+  const addDocument = useVault((s) => s.addDocument);
+  const updateDocument = useVault((s) => s.updateDocument);
+  const replaceDocument = useVault((s) => s.replaceDocument);
+  const addBranch = useVault((s) => s.addBranch);
+  const effectiveSection: 'career' | 'legal' =
+    lockedSection ??
+    (editingDocument && isLegalDocumentKind(editingDocument.kind) ? 'legal' : 'career');
+  const isLegal = effectiveSection === 'legal';
+  const branchScope = isLegal ? 'legal' : 'experience';
+  const kindList = isLegal ? LEGAL_DOCUMENT_KINDS_ORDERED : DOCUMENT_KINDS_ORDERED;
+  const resolvedDefaultKind: VaultDocumentKind =
+    defaultKind ?? (isLegal ? 'govt-id' : 'offer-letter');
+
+  const scopedBranches = useMemo(
+    () => selectOrderedBranches(manifest, false, branchScope),
+    [manifest, branchScope]
   );
   const allBranches = useMemo(() => selectAllBranches(manifest, false), [manifest]);
   const branches = useMemo(() => {
-    const map = new Map<string, Branch>(experienceBranches.map((b) => [b.id, b]));
+    const map = new Map<string, Branch>(scopedBranches.map((b) => [b.id, b]));
     const extraIds = new Set<string>([
       ...(editingDocument?.trackIds || []),
       ...(defaultBranchId && defaultBranchId !== 'all' ? [defaultBranchId] : []),
@@ -68,7 +86,7 @@ export function DocumentModal({
       }
     }
     return Array.from(map.values());
-  }, [experienceBranches, allBranches, editingDocument, defaultBranchId]);
+  }, [scopedBranches, allBranches, editingDocument, defaultBranchId]);
 
   const [isCreatingBranch, setIsCreatingBranch] = useState(false);
   const [newBranchName, setNewBranchName] = useState('');
@@ -83,7 +101,7 @@ export function DocumentModal({
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [kind, setKind] = useState<VaultDocumentKind>(defaultKind);
+  const [kind, setKind] = useState<VaultDocumentKind>(resolvedDefaultKind);
   const [title, setTitle] = useState('');
   const [issuer, setIssuer] = useState('');
   const [issuedDate, setIssuedDate] = useState('');
@@ -104,17 +122,17 @@ export function DocumentModal({
       setTitle(editingDocument.title);
       setIssuer(editingDocument.issuer || '');
       setIssuedDate(editingDocument.issueDate || '');
-      setExperienceId(editingDocument.experienceId || '');
+      setExperienceId(isLegal ? '' : editingDocument.experienceId || '');
       const shared = !editingDocument.trackIds || editingDocument.trackIds.length === 0;
       setIsSharedAcrossAll(shared);
       setSelectedTrackIds(editingDocument.trackIds || []);
       setNote(editingDocument.notes || '');
     } else {
-      setKind(defaultKind);
+      setKind(resolvedDefaultKind);
       setTitle('');
       setIssuer('');
       setIssuedDate('');
-      setExperienceId(defaultExperienceId || '');
+      setExperienceId(isLegal ? '' : defaultExperienceId || '');
       if (defaultBranchId && defaultBranchId !== 'all') {
         setIsSharedAcrossAll(false);
         setSelectedTrackIds([defaultBranchId]);
@@ -124,7 +142,7 @@ export function DocumentModal({
       }
       setNote('');
     }
-  }, [isOpen, editingDocument, defaultBranchId, defaultExperienceId, defaultKind]);
+  }, [isOpen, editingDocument, defaultBranchId, defaultExperienceId, resolvedDefaultKind, isLegal]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -163,7 +181,7 @@ export function DocumentModal({
         name: cleanName,
         emoji: '',
         color: newBranchColor,
-        scope: 'experience',
+        scope: branchScope,
       });
       setIsSharedAcrossAll(false);
       setSelectedTrackIds((prev) =>
@@ -195,7 +213,11 @@ export function DocumentModal({
     }
 
     const finalTrackIds = isSharedAcrossAll ? [] : selectedTrackIds;
-    const cleanExperienceId = experienceId.trim() ? experienceId.trim() : null;
+    const cleanExperienceId = isLegal
+      ? null
+      : experienceId.trim()
+      ? experienceId.trim()
+      : null;
 
     setIsSaving(true);
     try {
@@ -294,7 +316,15 @@ export function DocumentModal({
     <AnimatedBottomSheet
       isOpen={isOpen}
       onClose={onClose}
-      title={editingDocument ? 'Edit Supporting Document' : 'Add Offer Letter / LOR'}
+      title={
+        isLegal
+          ? editingDocument
+            ? 'Edit Legal / Govt Record'
+            : 'Add Legal / Govt Record'
+          : editingDocument
+          ? 'Edit Supporting Document'
+          : 'Add Offer Letter / LOR'
+      }
       maxHeight="max-h-[90vh]"
     >
       <form onSubmit={handleSubmit} className="space-y-4 pb-2">
@@ -304,7 +334,7 @@ export function DocumentModal({
             Document Type
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            {DOCUMENT_KINDS_ORDERED.map((itemKind) => {
+            {kindList.map((itemKind) => {
               const meta = VAULT_DOCUMENT_KIND_META[itemKind];
               const isSelected = kind === itemKind;
               return (
@@ -393,7 +423,11 @@ export function DocumentModal({
               id="doc-title-input"
               type="text"
               required
-              placeholder="e.g. Stripe SWE Offer Letter"
+              placeholder={
+                isLegal
+                  ? 'e.g. Passport, W-2 2025, I-797A Notice'
+                  : 'e.g. Stripe SWE Offer Letter'
+              }
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-white border border-zinc-200 text-base sm:text-xs font-sans focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[44px]"
@@ -405,12 +439,16 @@ export function DocumentModal({
               htmlFor="doc-issuer-input"
               className="block text-[11px] font-mono font-semibold text-zinc-600 uppercase tracking-wider mb-1"
             >
-              Issuer / Recommender
+              {isLegal ? 'Issuing Authority / Entity' : 'Issuer / Recommender'}
             </label>
             <input
               id="doc-issuer-input"
               type="text"
-              placeholder="e.g. Stripe, Prof. Alan Smith"
+              placeholder={
+                isLegal
+                  ? 'e.g. Dept. of State, IRS, USCIS'
+                  : 'e.g. Stripe, Prof. Alan Smith'
+              }
               value={issuer}
               onChange={(e) => setIssuer(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-white border border-zinc-200 text-base sm:text-xs font-sans focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[44px]"
@@ -418,29 +456,31 @@ export function DocumentModal({
           </div>
         </div>
 
-        {/* Link to Experience/Project & Issue Date */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label
-              htmlFor="doc-exp-select"
-              className="block text-[11px] font-mono font-semibold text-zinc-600 uppercase tracking-wider mb-1"
-            >
-              Attach to Role / Project (Optional)
-            </label>
-            <select
-              id="doc-exp-select"
-              value={experienceId}
-              onChange={(e) => setExperienceId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-white border border-zinc-200 text-base sm:text-xs font-sans focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[44px]"
-            >
-              <option value="">Standalone (No linked role)</option>
-              {allExperiences.map((exp) => (
-                <option key={exp.id} value={exp.id}>
-                  {isProjectKind(exp.kind) ? '[Project]' : '[Role]'} {exp.title} — {exp.organization}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Link to Experience/Project (career docs only) & Issue Date */}
+        <div className={clsx('grid gap-3', isLegal ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
+          {!isLegal && (
+            <div>
+              <label
+                htmlFor="doc-exp-select"
+                className="block text-[11px] font-mono font-semibold text-zinc-600 uppercase tracking-wider mb-1"
+              >
+                Attach to Role / Project (Optional)
+              </label>
+              <select
+                id="doc-exp-select"
+                value={experienceId}
+                onChange={(e) => setExperienceId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-white border border-zinc-200 text-base sm:text-xs font-sans focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[44px]"
+              >
+                <option value="">Standalone (No linked role)</option>
+                {allExperiences.map((exp) => (
+                  <option key={exp.id} value={exp.id}>
+                    {isProjectKind(exp.kind) ? '[Project]' : '[Role]'} {exp.title} — {exp.organization}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label
@@ -459,10 +499,10 @@ export function DocumentModal({
           </div>
         </div>
 
-        {/* Career Branches */}
+        {/* Scoped Vault Branches */}
         <div>
           <label className="block text-[11px] font-mono font-semibold text-zinc-600 uppercase tracking-wider mb-1.5">
-            Experience Branches (Optional)
+            {isLegal ? 'Legal Vault Branches (Optional)' : 'Experience Branches (Optional)'}
           </label>
           <div className="flex flex-wrap gap-1.5">
             <button
@@ -521,7 +561,11 @@ export function DocumentModal({
                 <input
                   type="text"
                   aria-label="New document branch name"
-                  placeholder="e.g. internships, backend-roles"
+                  placeholder={
+                    isLegal
+                      ? 'e.g. identity, tax-filings, immigration'
+                      : 'e.g. internships, backend-roles'
+                  }
                   value={newBranchName}
                   onChange={(e) => setNewBranchName(e.target.value)}
                   className="flex-1 px-3 py-2 rounded-lg bg-white border border-zinc-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-zinc-950 min-h-[40px]"
@@ -568,7 +612,11 @@ export function DocumentModal({
           <textarea
             id="doc-note-input"
             rows={2}
-            placeholder="Compensation notes, verifier email, expiration details…"
+            placeholder={
+              isLegal
+                ? 'Document ID suffix, expiration date, renewal reminder…'
+                : 'Compensation notes, verifier email, expiration details…'
+            }
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className="w-full px-3 py-2 rounded-xl bg-white border border-zinc-200 text-base sm:text-xs font-sans focus:outline-none focus:ring-1 focus:ring-zinc-950"

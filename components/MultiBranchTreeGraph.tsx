@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
 import { Branch, Version, Manifest } from '@/types';
 import { formatVersionDate } from '@/lib/dates';
 import { formatFileSize, createBlobFromBytes, downloadBlob, shareBlob } from '@/lib/files';
@@ -20,8 +20,12 @@ import {
   ShareIcon,
 } from '@/components/SvgIcons';
 import { Plus, Trash2, MoreVertical, FileText, ExternalLink, ArrowRight, Briefcase, RefreshCw } from 'lucide-react';
-import { ReplaceResumeModal } from '@/components/ReplaceResumeModal';
 import clsx from 'clsx';
+
+const ReplaceResumeModal = dynamic(
+  () => import('@/components/ReplaceResumeModal').then((m) => m.ReplaceResumeModal),
+  { ssr: false }
+);
 
 interface MultiBranchTreeGraphProps {
   onSelectVersion?: (version: Version) => void;
@@ -222,11 +226,8 @@ export function MultiBranchTreeGraph({
                           const latestApp = versionApps[0] || null;
 
                           return (
-                            <motion.div
+                            <div
                               key={version.id}
-                              initial={{ opacity: 0, y: 6 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ delay: vIndex * 0.03 }}
                               className="relative group"
                             >
                               {/* Commit Node on Stem */}
@@ -388,7 +389,7 @@ export function MultiBranchTreeGraph({
                                   </div>
                                 </div>
                               </div>
-                            </motion.div>
+                            </div>
                           );
                         })}
                       </div>
@@ -442,24 +443,14 @@ export function MultiBranchTreeGraph({
       </div>
 
       {/* Quick Action Bottom Sheet for mobile and desktop preview */}
-      <AnimatePresence>
-        {selectedResumeForSheet && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSelectedResumeForSheet(null)}
-              className="fixed inset-0 bg-zinc-950/40 backdrop-blur-xs"
-            />
+      {selectedResumeForSheet && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div
+            onClick={() => setSelectedResumeForSheet(null)}
+            className="fixed inset-0 bg-zinc-950/40 backdrop-blur-xs"
+          />
 
-            <motion.div
-              initial={{ opacity: 0, y: 40 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 40 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 350 }}
-              className="relative w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 shadow-floating p-6 z-10 space-y-4"
-            >
+          <div className="relative w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 shadow-floating p-6 z-10 space-y-4">
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-100">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -555,10 +546,9 @@ export function MultiBranchTreeGraph({
                   <span>Replace Resume</span>
                 </button>
               </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
 
       {/* Modals for Create & Delete Branch, and Replace Resume */}
       <CreateBranchModal
@@ -572,11 +562,13 @@ export function MultiBranchTreeGraph({
         onClose={() => setBranchToDelete(null)}
       />
 
-      <ReplaceResumeModal
-        isOpen={Boolean(versionToReplace)}
-        version={versionToReplace}
-        onClose={() => setVersionToReplace(null)}
-      />
+      {versionToReplace && (
+        <ReplaceResumeModal
+          isOpen={true}
+          version={versionToReplace}
+          onClose={() => setVersionToReplace(null)}
+        />
+      )}
     </div>
   );
 }

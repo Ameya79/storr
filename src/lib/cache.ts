@@ -20,6 +20,39 @@ export interface BlobMetaEntry {
 
 export type BlobMetaMap = Record<string, BlobMetaEntry>;
 
+export interface SyncCacheSnapshot {
+  manifest: Manifest | null;
+  manifestSha: string | null;
+  outbox: OutboxOp[];
+  lastSyncAt: string | null;
+}
+
+/**
+ * Synchronous zero-latency localStorage snapshot for Frame-1 cold boot before IndexedDB opens.
+ */
+export function readSyncCacheSnapshot(): SyncCacheSnapshot {
+  const empty: SyncCacheSnapshot = {
+    manifest: null,
+    manifestSha: null,
+    outbox: [],
+    lastSyncAt: null,
+  };
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return empty;
+  }
+  try {
+    const rawManifest = window.localStorage.getItem(KEY_MANIFEST);
+    const manifest = rawManifest ? (JSON.parse(rawManifest) as Manifest) : null;
+    const manifestSha = window.localStorage.getItem(KEY_MANIFEST_SHA) || null;
+    const rawOutbox = window.localStorage.getItem(KEY_OUTBOX);
+    const outbox = rawOutbox ? (JSON.parse(rawOutbox) as OutboxOp[]) : [];
+    const lastSyncAt = window.localStorage.getItem(KEY_LAST_SYNC_AT) || null;
+    return { manifest, manifestSha, outbox, lastSyncAt };
+  } catch {
+    return empty;
+  }
+}
+
 export async function getCachedManifest(): Promise<Manifest | null> {
   const idbManifest = (await get<Manifest>(KEY_MANIFEST)) || null;
   if (idbManifest) return idbManifest;
@@ -83,11 +116,23 @@ export async function setCachedOutbox(outbox: OutboxOp[]): Promise<void> {
 }
 
 export async function getLastSyncAt(): Promise<string | null> {
-  return (await get<string>(KEY_LAST_SYNC_AT)) || null;
+  const idbVal = (await get<string>(KEY_LAST_SYNC_AT)) || null;
+  if (idbVal) return idbVal;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(KEY_LAST_SYNC_AT);
+    }
+  } catch {}
+  return null;
 }
 
 export async function setLastSyncAt(time: string): Promise<void> {
   await set(KEY_LAST_SYNC_AT, time);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(KEY_LAST_SYNC_AT, time);
+    }
+  } catch {}
 }
 
 export async function getCachedConfig(): Promise<GithubConfig | null> {

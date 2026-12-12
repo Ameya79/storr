@@ -24,7 +24,8 @@ export function CreateBranchModal({
   onCreated,
   scope = 'resumes',
 }: CreateBranchModalProps) {
-  const { addBranch, setActiveBranchId } = useVault();
+  const addBranch = useVault((s) => s.addBranch);
+  const setActiveBranchId = useVault((s) => s.setActiveBranchId);
   const [name, setName] = useState('');
   const [color, setColor] = useState<string>(BRANCH_PALETTE[1]); // Default Blue
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -63,6 +64,8 @@ export function CreateBranchModal({
       ? 'Organize work roles & offer letters independently'
       : scope === 'projects'
       ? 'Organize projects & open source independently'
+      : scope === 'legal'
+      ? 'Organize government IDs, tax, visa & legal records independently'
       : 'Organize resumes by career focus';
 
   const scopePlaceholder =
@@ -70,6 +73,8 @@ export function CreateBranchModal({
       ? 'e.g. internships, backend-roles, teaching'
       : scope === 'projects'
       ? 'e.g. ai-agents, systems, open-source'
+      : scope === 'legal'
+      ? 'e.g. identity, tax-filings, immigration'
       : 'e.g. product-lead, fintech, design';
 
   return (
@@ -197,7 +202,8 @@ export function DeleteBranchModal({
   onClose,
   onDeleted,
 }: DeleteBranchModalProps) {
-  const { manifest, deleteBranch } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const deleteBranch = useVault((s) => s.deleteBranch);
   const [deleteResumes, setDeleteResumes] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 

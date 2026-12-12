@@ -24,7 +24,7 @@ export function ReplaceResumeModal({
   onClose,
   onReplaced,
 }: ReplaceResumeModalProps) {
-  const { replaceVersion } = useVault();
+  const replaceVersion = useVault((s) => s.replaceVersion);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);

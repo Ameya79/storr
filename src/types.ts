@@ -1,11 +1,11 @@
 export type ISODate = string; // "2026-11-06"
 export type ISOTime = string; // "2026-11-06T00:00:00.000Z"
 
-export type BranchScope = 'resumes' | 'experience' | 'projects';
+export type BranchScope = 'resumes' | 'experience' | 'projects' | 'legal';
 
 /**
  * Branch represents a versioning or categorical track
- * (scoped independently across Resumes, Experience, or Projects).
+ * (scoped independently across Resumes, Experience, Projects, or Legal Docs).
  * Maintained with full backward compatibility to existing Track manifests.
  */
 export interface Branch {
@@ -120,7 +120,12 @@ export type VaultDocumentKind =
   | 'lor'
   | 'certificate'
   | 'transcript'
-  | 'other';
+  | 'other'
+  | 'govt-id'
+  | 'tax-doc'
+  | 'visa-work-auth'
+  | 'legal-agreement'
+  | 'legal-other';
 
 export interface VaultDocument {
   id: string;

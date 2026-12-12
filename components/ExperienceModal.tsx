@@ -84,7 +84,10 @@ export function ExperienceModal({
   defaultBranchId = null,
   lockedCategory,
 }: ExperienceModalProps) {
-  const { manifest, addExperience, updateExperience, addBranch } = useVault();
+  const manifest = useVault((s) => s.manifest);
+  const addExperience = useVault((s) => s.addExperience);
+  const updateExperience = useVault((s) => s.updateExperience);
+  const addBranch = useVault((s) => s.addBranch);
   const effectiveCategory: 'work' | 'project' =
     lockedCategory ||
     (initialExperience &&

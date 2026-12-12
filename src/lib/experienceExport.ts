@@ -1,6 +1,10 @@
 import { Branch, Experience, ProfileLinks, VaultDocument } from '@/types';
 import { formatExperienceRange, formatExperienceDate } from '@/lib/dates';
-import { EXPERIENCE_KIND_META, VAULT_DOCUMENT_KIND_META } from '@/lib/experienceMeta';
+import {
+  EXPERIENCE_KIND_META,
+  VAULT_DOCUMENT_KIND_META,
+  isLegalDocumentKind,
+} from '@/lib/experienceMeta';
 
 export type ExperienceExportFormat = 'markdown' | 'ai-prompt' | 'json';
 
@@ -131,8 +135,9 @@ export function formatExperiencesForAI(
       payload.profileLinks = options.profileLinks;
     }
 
-    if (options.documents && options.documents.length > 0) {
-      payload.supportingDocuments = options.documents.map((d) => ({
+    const careerDocs = (options.documents || []).filter((d) => !isLegalDocumentKind(d.kind));
+    if (careerDocs.length > 0) {
+      payload.supportingDocuments = careerDocs.map((d) => ({
         kind: VAULT_DOCUMENT_KIND_META[d.kind]?.label || d.kind,
         title: d.title,
         issuer: d.issuer || null,
@@ -191,8 +196,9 @@ export function formatExperiencesForAI(
     }
   }
 
-  if (options.documents && options.documents.length > 0) {
-    const docLines = options.documents.map((doc) => {
+  const careerDocs = (options.documents || []).filter((d) => !isLegalDocumentKind(d.kind));
+  if (careerDocs.length > 0) {
+    const docLines = careerDocs.map((doc) => {
       const kindLabel = VAULT_DOCUMENT_KIND_META[doc.kind]?.label || doc.kind;
       const issuerPart = doc.issuer?.trim() ? ` - ${doc.issuer.trim()}` : '';
       const datePart = doc.issueDate ? ` (${formatExperienceDate(doc.issueDate)})` : '';
@@ -204,16 +210,16 @@ export function formatExperiencesForAI(
   const markdownBody = sections.join('\n\n---\n\n');
 
   if (options.format === 'ai-prompt') {
-    const targetTrack = options.branchName?.trim()
-      ? `tailored specifically for a "${options.branchName.trim()}" role`
-      : 'tailored for my target role';
+    const focusNote = options.branchName?.trim()
+      ? `focusing on "${options.branchName.trim()}"`
+      : 'across all experience and projects';
 
     return [
-      `Use the verified career history, projects, links, and dates below as my complete factual context to draft a sharp, ATS-friendly resume ${targetTrack}.`,
-      'Rules:',
-      '- Only use facts, projects, dates, metrics, and skills explicitly listed in the context below.',
-      '- Convert responsibilities into concise action-impact bullet points.',
-      '- Preserve exact dates, organizations, and reference URLs where appropriate.',
+      `Here is my experience and projects context (${focusNote}), including roles, timelines, key projects, skills, and reference links.`,
+      'Context guidelines:',
+      '- Use only the verified roles, projects, dates, metrics, and skills documented below.',
+      '- Keep project details, responsibilities, timelines, and reference URLs accurate when answering prompts.',
+      '- Do not fabricate unstated employers, titles, projects, metrics, or dates.',
       '',
       '<career_experience>',
       markdownBody,

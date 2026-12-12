@@ -1,5 +1,5 @@
 // stor. Progressive Web App Service Worker
-const CACHE_NAME = 'stor-cache-v1';
+const CACHE_NAME = 'stor-cache-v2';
 
 const STATIC_PRECACHE = [
   '/',
@@ -40,6 +40,15 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function isImmutableAsset(pathname) {
+  return (
+    pathname.startsWith('/_next/static/') ||
+    pathname.startsWith('/icons/') ||
+    pathname.startsWith('/favicon') ||
+    pathname === '/manifest.webmanifest'
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
@@ -52,18 +61,33 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first strategy with cache fallback
+  // Cache-first for hashed Next.js static chunks, icons, and manifest
+  if (isImmutableAsset(url.pathname)) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached) {
+          return cached;
+        }
+        try {
+          const response = await fetch(event.request);
+          if (response && response.status === 200) {
+            cache.put(event.request, response.clone());
+          }
+          return response;
+        } catch {
+          return new Response('Offline', { status: 503, statusText: 'Offline' });
+        }
+      })
+    );
+    return;
+  }
+
+  // Network-first strategy with cache fallback for HTML navigations and local routes
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Clone and cache successful local static asset responses
-        if (
-          response &&
-          response.status === 200 &&
-          (url.pathname.startsWith('/icons/') ||
-            url.pathname.startsWith('/favicon') ||
-            url.pathname.startsWith('/_next/static/'))
-        ) {
+        if (response && response.status === 200 && url.origin === self.location.origin) {
           const responseToCache = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseToCache);
@@ -76,7 +100,6 @@ self.addEventListener('fetch', (event) => {
         if (cachedResponse) {
           return cachedResponse;
         }
-        // Fallback to cached index for navigation requests
         if (event.request.mode === 'navigate') {
           return caches.match('/');
         }

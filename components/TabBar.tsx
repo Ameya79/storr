@@ -14,6 +14,7 @@ import {
   Briefcase,
   FolderGit2,
   ClipboardList,
+  ShieldCheck,
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -39,6 +40,12 @@ export function TabBar() {
       label: 'Projects',
       icon: FolderGit2,
       match: (p: string | null) => p?.startsWith('/projects') ?? false,
+    },
+    {
+      href: '/legal',
+      label: 'Legal',
+      icon: ShieldCheck,
+      match: (p: string | null) => p?.startsWith('/legal') ?? false,
     },
     {
       href: '/applications',
@@ -71,6 +78,12 @@ export function TabBar() {
       active: pathname?.startsWith('/projects'),
     },
     {
+      href: '/legal',
+      label: 'Legal & Govt',
+      icon: ShieldCheck,
+      active: pathname?.startsWith('/legal'),
+    },
+    {
       href: '/applications',
       label: 'Job Tracker',
       icon: ClipboardList,
@@ -97,7 +110,7 @@ export function TabBar() {
         aria-label="Mobile Navigation"
         className="fixed bottom-3 left-3 right-3 z-40 lg:hidden pb-safe"
       >
-        <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-zinc-200/90 shadow-floating grid grid-cols-4 h-16 max-w-md mx-auto px-1.5">
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-zinc-200/90 shadow-floating grid grid-cols-5 h-16 max-w-md mx-auto px-1">
           {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = item.match(pathname);
@@ -112,7 +125,7 @@ export function TabBar() {
                 )}
               >
                 <Icon size={18} />
-                <span className="text-[11px] leading-tight font-mono mt-0.5 truncate max-w-full px-1">
+                <span className="text-[10px] sm:text-[11px] leading-tight font-mono mt-0.5 truncate max-w-full px-0.5">
                   {item.label}
                 </span>
                 {isActive && (

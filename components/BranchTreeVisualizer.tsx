@@ -25,7 +25,7 @@ export function BranchTreeVisualizer({
   onSelectVersion,
 }: BranchTreeVisualizerProps) {
   const router = useRouter();
-  const { manifest } = useVault();
+  const manifest = useVault((s) => s.manifest);
   const [replaceTarget, setReplaceTarget] = useState<Version | null>(null);
   const effectiveLatestId =
     latestVersionId !== undefined ? latestVersionId : versions[0]?.id || null;

@@ -25,13 +25,15 @@ export function BranchSwitcher({
   onOpenCreateBranch,
   className = '',
 }: BranchSwitcherProps = {}) {
-  const vault = useVault();
-  const allBranches = branches ?? selectOrderedBranches(vault.manifest);
+  const manifest = useVault((s) => s.manifest);
+  const activeBranchId = useVault((s) => s.activeBranchId);
+  const setActiveBranchId = useVault((s) => s.setActiveBranchId);
+  const allBranches = branches ?? selectOrderedBranches(manifest);
   const currentBranch =
     activeBranch !== undefined
       ? activeBranch
-      : allBranches.find((b) => b.id === vault.activeBranchId) || allBranches[0] || null;
-  const selectHandler = onSelectBranch ?? vault.setActiveBranchId;
+      : allBranches.find((b) => b.id === activeBranchId) || allBranches[0] || null;
+  const selectHandler = onSelectBranch ?? setActiveBranchId;
 
   const [isOpen, setIsOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);

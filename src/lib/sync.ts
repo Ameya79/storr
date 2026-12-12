@@ -920,10 +920,13 @@ export function setupSyncTriggers(): () => void {
     }
   }, 60000);
 
-  // Trigger silent sync on boot
-  sync({ silent: true });
+  // Yield first frame & critical UI paint before passive GitHub sync TLS handshakes
+  const bootSyncTimer = setTimeout(() => {
+    sync({ silent: true });
+  }, 250);
 
   return () => {
+    clearTimeout(bootSyncTimer);
     window.removeEventListener('online', handleOnline);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     clearInterval(intervalId);

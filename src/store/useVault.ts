@@ -22,8 +22,10 @@ import {
   getLastSyncAt,
   setLastSyncAt,
   deleteCachedBlob,
+  readSyncCacheSnapshot,
 } from '@/lib/cache';
 import { compareVersionsDesc, compareExperiencesDesc, latest } from '@/lib/dates';
+import { isLegalDocumentKind } from '@/lib/experienceMeta';
 import { restoreConfigFromIndexedDB } from '@/lib/config';
 
 interface VaultState {
@@ -192,6 +194,23 @@ export const createDefaultManifest = (): Manifest => ({
   },
 });
 
+const normalizeManifestPurges = (raw: Manifest): Manifest => {
+  const copy = { ...raw };
+  if (copy.purgedVersionIds && copy.purgedVersionIds.length > 0) {
+    const purgedSet = new Set(copy.purgedVersionIds);
+    copy.versions = copy.versions.filter((v) => !purgedSet.has(v.id));
+  }
+  if (copy.purgedExperienceIds && copy.purgedExperienceIds.length > 0) {
+    const purgedExpSet = new Set(copy.purgedExperienceIds);
+    copy.experiences = (copy.experiences || []).filter((e) => !purgedExpSet.has(e.id));
+  }
+  if (copy.purgedDocumentIds && copy.purgedDocumentIds.length > 0) {
+    const purgedDocSet = new Set(copy.purgedDocumentIds);
+    copy.documents = (copy.documents || []).filter((d) => !purgedDocSet.has(d.id));
+  }
+  return copy;
+};
+
 export const useVault = create<VaultState>((set, get) => ({
   manifest: null,
   manifestSha: null,
@@ -203,7 +222,27 @@ export const useVault = create<VaultState>((set, get) => ({
 
   hydrate: async () => {
     try {
-      // Run config recovery and offline cache hydration concurrently
+      // Frame-1 synchronous cache snapshot: eliminates blank skeleton stall while IndexedDB opens
+      const syncSnap = readSyncCacheSnapshot();
+      let syncCommitted = false;
+      if (syncSnap.manifest && !get().manifest) {
+        const fastManifest = normalizeManifestPurges(syncSnap.manifest);
+        const fastBranch =
+          fastManifest.tracks.find(
+            (t) => (t.scope || 'resumes') === 'resumes' && !t.deletedAt && !t.archived
+          )?.id || null;
+        set({
+          manifest: fastManifest,
+          manifestSha: syncSnap.manifestSha || null,
+          outbox: syncSnap.outbox || [],
+          lastSyncAt: syncSnap.lastSyncAt || null,
+          activeBranchId: get().activeBranchId || fastBranch,
+          isHydrated: true,
+        });
+        syncCommitted = true;
+      }
+
+      // Run config recovery and deep IndexedDB verification concurrently
       const [, manifest, manifestSha, outbox, lastSyncAt] = await Promise.all([
         restoreConfigFromIndexedDB(),
         getCachedManifest(),
@@ -212,33 +251,45 @@ export const useVault = create<VaultState>((set, get) => ({
         getLastSyncAt(),
       ]);
 
-      const initialManifest = manifest || createDefaultManifest();
-      if (initialManifest.purgedVersionIds && initialManifest.purgedVersionIds.length > 0) {
-        const purgedSet = new Set(initialManifest.purgedVersionIds);
-        initialManifest.versions = initialManifest.versions.filter((v) => !purgedSet.has(v.id));
-      }
-      if (initialManifest.purgedExperienceIds && initialManifest.purgedExperienceIds.length > 0) {
-        const purgedExpSet = new Set(initialManifest.purgedExperienceIds);
-        initialManifest.experiences = (initialManifest.experiences || []).filter(
-          (e) => !purgedExpSet.has(e.id)
-        );
-      }
-      if (initialManifest.purgedDocumentIds && initialManifest.purgedDocumentIds.length > 0) {
-        const purgedDocSet = new Set(initialManifest.purgedDocumentIds);
-        initialManifest.documents = (initialManifest.documents || []).filter(
-          (d) => !purgedDocSet.has(d.id)
-        );
-      }
-      const initialBranch = initialManifest.tracks.find((t) => (t.scope || 'resumes') === 'resumes' && !t.deletedAt && !t.archived)?.id || null;
+      const idbManifest = manifest ? normalizeManifestPurges(manifest) : null;
+      const currentManifest = get().manifest;
 
-      set({
-        manifest: initialManifest,
-        manifestSha: manifestSha || null,
-        outbox: outbox || [],
-        lastSyncAt: lastSyncAt || null,
-        activeBranchId: initialBranch,
-        isHydrated: true,
-      });
+      // Avoid overwriting live/sync-cached manifest with stale IDB data unless IDB is strictly newer or no manifest was loaded
+      const shouldApplyManifest =
+        !currentManifest ||
+        !syncCommitted ||
+        (idbManifest &&
+          (idbManifest.updatedAt || '') > (currentManifest.updatedAt || ''));
+
+      const finalManifest = shouldApplyManifest
+        ? idbManifest || currentManifest || createDefaultManifest()
+        : currentManifest!;
+
+      const initialBranch =
+        get().activeBranchId ||
+        finalManifest.tracks.find(
+          (t) => (t.scope || 'resumes') === 'resumes' && !t.deletedAt && !t.archived
+        )?.id ||
+        null;
+
+      const nextOutbox =
+        get().outbox.length > 0 ? get().outbox : outbox || [];
+
+      if (
+        !get().isHydrated ||
+        shouldApplyManifest ||
+        (!get().manifestSha && manifestSha) ||
+        (outbox.length > 0 && get().outbox.length === 0)
+      ) {
+        set({
+          manifest: finalManifest,
+          manifestSha: manifestSha || get().manifestSha || null,
+          outbox: nextOutbox,
+          lastSyncAt: lastSyncAt || get().lastSyncAt || null,
+          activeBranchId: initialBranch,
+          isHydrated: true,
+        });
+      }
     } catch {
       set({ isHydrated: true });
     }
@@ -1637,6 +1688,7 @@ export function selectDocuments(
     experienceId?: string;
     includeShared?: boolean;
     includeDeleted?: boolean;
+    category?: 'career' | 'legal' | 'all';
   }
 ): VaultDocument[] {
   if (!manifest || !manifest.documents) return [];
@@ -1645,12 +1697,15 @@ export function selectDocuments(
   const experienceId = options?.experienceId;
   const includeShared = options?.includeShared ?? true;
   const includeDeleted = options?.includeDeleted ?? false;
+  const category = options?.category ?? 'all';
 
   return manifest.documents
     .filter((doc) => {
       if (!doc || !doc.id) return false;
       if (purgedSet.has(doc.id)) return false;
       if (!includeDeleted && doc.deletedAt) return false;
+      if (category === 'career' && isLegalDocumentKind(doc.kind)) return false;
+      if (category === 'legal' && !isLegalDocumentKind(doc.kind)) return false;
       if (experienceId !== undefined && doc.experienceId !== experienceId) return false;
       if (branchId) {
         const isShared = !doc.trackIds || doc.trackIds.length === 0;
